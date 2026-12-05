@@ -14,7 +14,6 @@ const GROUP = "239.255.255.250"
 const PORT = 1900
 /** Bambu printers announce on these instead of 1900. */
 const BAMBU_PORTS = [1990, 2021] as const
-/** Where unsolicited NOTIFYs arrive, so a watch hears devices that join after the searches. */
 const NOTIFY_PORTS = [PORT, ...BAMBU_PORTS] as const
 
 type SsdpObservation = Extract<Observation, { _tag: "Ssdp" | "Printer" }>
@@ -24,10 +23,6 @@ const search = (host: string, st: string) =>
 
 const SEARCH_ALL = search(`${GROUP}:${PORT}`, "ssdp:all")
 
-/**
- * Parses an HTTP-over-UDP response or NOTIFY. Header names are case-insensitive per UPnP.
- * A Bambu Lab announcement becomes a `Printer` observation; anything else is plain `Ssdp`.
- */
 export const parseSsdp = (text: string, from: Ipv4): SsdpObservation | undefined => {
   const [status, ...lines] = text.split(/\r?\n/)
   if (!status || !/^(HTTP\/1\.[01] 200|NOTIFY )/i.test(status)) return undefined
@@ -71,7 +66,7 @@ export const ssdp = (cfg: Config): Stream.Stream<Observation, SourceFailed> =>
           try {
             listener.value.addMembership(GROUP, n.address)
           } catch {
-            // Already joined via another attachment with the same address.
+            // The OS refuses a second join of one group on one address, which two attachments with the same address cause.
           }
         }
         listener.value.on("message", onMessage)

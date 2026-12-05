@@ -40,11 +40,6 @@ export const networkOf = (ip: Ipv4, networks: ReadonlyArray<Network>): Network |
   return best
 }
 
-/**
- * Usable hosts in `base/prefix`, excluding network, broadcast, and `self`. Subnets wider than
- * `cap` hosts shrink to the aligned block around `around`, so a /16 LAN sweeps the
- * neighbourhood of this machine instead of 65k addresses.
- */
 export const hostsOf = (base: Ipv4, prefix: number, cap: number, around: Ipv4 = base, self?: Ipv4): Array<Ipv4> => {
   let p = prefix
   while (p < 30 && 2 ** (32 - p) - 2 > cap) p++

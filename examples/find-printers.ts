@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-/**
- * Lists the Bambu Lab and Klipper printers on the local network.
- *
- *   node examples/find-printers.ts [--json] [--timeout 4000] [--subnet 10.0.20.0/24]
- */
 import type { Device, Printer } from "../src/index.ts"
 import { discoverDevices } from "../src/index.ts"
 

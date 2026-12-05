@@ -19,24 +19,31 @@ const bind = (source: string, port: number) =>
 
 const release = (socket: dgram.Socket) => Effect.sync(() => socket.close())
 
-/** Binds `port` for the life of the scope. */
 export const bindUdp = (source: string, port: number): Effect.Effect<dgram.Socket, SourceFailed, Scope.Scope> =>
   Effect.acquireRelease(bind(source, port), release)
 
-/** Binds `preferredPort`, falling back to an ephemeral port when another responder owns it. */
 export const openUdp = (
   source: string,
   preferredPort: number
 ): Effect.Effect<dgram.Socket, SourceFailed, Scope.Scope> =>
   Effect.acquireRelease(bind(source, preferredPort).pipe(Effect.catch(() => bind(source, 0))), release)
 
-/** Sends via one interface at a time; the multicast interface is socket state, so sends must not overlap. */
+/** The send in flight on each socket. The multicast interface is socket state, so a send waits for the one before it. */
+const inFlight = new WeakMap<dgram.Socket, Promise<void>>()
+
 export const sendVia = (socket: dgram.Socket, payload: Buffer, port: number, address: string, iface?: string) =>
   Effect.callback<void>((resume) => {
-    try {
-      if (iface) socket.setMulticastInterface(iface)
-      socket.send(payload, port, address, () => resume(Effect.void))
-    } catch {
-      resume(Effect.void)
-    }
+    const sent = (inFlight.get(socket) ?? Promise.resolve()).then(
+      () =>
+        new Promise<void>((done) => {
+          try {
+            if (iface) socket.setMulticastInterface(iface)
+            socket.send(payload, port, address, () => done())
+          } catch {
+            done()
+          }
+        })
+    )
+    inFlight.set(socket, sent)
+    void sent.then(() => resume(Effect.void))
   })

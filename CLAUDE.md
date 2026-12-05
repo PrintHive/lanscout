@@ -20,3 +20,5 @@ Each rule here is enforced by a check that fails when it is broken. When a corre
 | An ARP observation names a selected interface: only `arpObservations` in `src/sources/arp.ts` makes one, from rows the parsers return | The `Iface` brand on `Network.iface` and `Observation` `Arp.iface`; only `localNetworks` makes an `Iface` |
 | Every `npx` and `lanscout --flag` command in the README matches the package name and the CLI's `USAGE` | `readme-cli` in `scripts/lint.mjs` |
 | The README's `Device` record lists exactly the fields of `Device` in `src/domain.ts` | `readme-device-fields` in `scripts/lint.mjs` |
+| A multicast send goes out on the interface it names | `sendVia` in `src/sources/udp.ts` waits for the previous send on the same socket; tested in `test/parsers.test.ts` |
+| A device that stays is re-sighted at least twice before it can go stale | `roundMaxMs` in `src/config.ts`; tested in `test/parsers.test.ts` |

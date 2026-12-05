@@ -80,7 +80,6 @@ const views: { readonly [K in "devices" | "printers"]: View } = {
 
 interface Parsed {
   readonly options: DiscoveryOptions
-  /** Present when `--watch` or `--watch-for` asked for a watch instead of a scan. */
   readonly watching: Pick<WatchOptions, "watchForMs" | "staleAfterMs"> | undefined
   readonly format: Format
   readonly view: View
@@ -164,7 +163,6 @@ const runScan = ({ format, options, view }: Parsed) => {
   })
 }
 
-/** Tracks the devices present from events alone, the way a library caller would. */
 const runWatch = ({ format, options: { timeoutMs: _, ...options }, view, watching }: Parsed) => {
   const start = Date.now()
   const present = new Map<string, Device>()
