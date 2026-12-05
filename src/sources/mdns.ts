@@ -4,6 +4,7 @@ import * as Stream from "effect/Stream"
 import type { Config } from "../config.ts"
 import type { Ipv4, Observation, SourceFailed } from "../domain.ts"
 import { parseIpv4 } from "../domain.ts"
+import { OCTOPRINT_SERVICE, octoprintFromMdns } from "../printers/octoprint.ts"
 import type { DnsMessage } from "./dns.ts"
 import { decodeMessage, encodeQuery, RecordType } from "./dns.ts"
 import { MDNS_MAX_INTERVAL_MS, repeatRounds } from "./rounds.ts"
@@ -15,13 +16,15 @@ const META = "_services._dns-sd._udp.local"
 
 /**
  * Seeds alongside the DNS-SD meta query. Thread border routers (`_meshcop`) and Matter
- * (`_matter`, `_matterc`) cover mesh smart-home fabrics; the rest are common LAN services.
+ * (`_matter`, `_matterc`) cover mesh smart-home fabrics, and `_octoprint` identifies OctoPrint
+ * printer hosts; the rest are common LAN services.
  */
 export const seedServiceTypes: ReadonlyArray<string> = [
   "_http._tcp.local", "_googlecast._tcp.local", "_airplay._tcp.local", "_raop._tcp.local",
   "_ipp._tcp.local", "_printer._tcp.local", "_hap._tcp.local", "_smb._tcp.local",
   "_companion-link._tcp.local", "_spotify-connect._tcp.local", "_sonos._tcp.local",
-  "_meshcop._udp.local", "_matter._tcp.local", "_matterc._udp.local", "_ssh._tcp.local", "_workstation._tcp.local"
+  "_meshcop._udp.local", "_matter._tcp.local", "_matterc._udp.local", "_ssh._tcp.local", "_workstation._tcp.local",
+  OCTOPRINT_SERVICE
 ]
 
 const serviceTypeOf = (instance: string): string | undefined => {
@@ -75,6 +78,7 @@ export const observationsFromMessage = (msg: DnsMessage, from: Ipv4): ReadonlyAr
 
 const query = (names: ReadonlyArray<string>) => encodeQuery(names.map((name) => ({ name, type: RecordType.PTR })))
 
+/** Browses DNS-SD and reports each host's services, plus an OctoPrint printer for each `_octoprint._tcp` instance. */
 export const mdns = (cfg: Config): Stream.Stream<Observation, SourceFailed> =>
   Stream.callback<Observation, SourceFailed>((queue) =>
     Effect.gen(function*() {
@@ -99,6 +103,7 @@ export const mdns = (cfg: Config): Stream.Stream<Observation, SourceFailed> =>
           return
         }
         for (const o of observationsFromMessage(msg, from)) Queue.offerUnsafe(queue, o)
+        for (const o of octoprintFromMdns(msg, from)) Queue.offerUnsafe(queue, o)
         for (const t of advertisedServiceTypes(msg)) {
           if (!asked.has(t)) {
             asked.add(t)

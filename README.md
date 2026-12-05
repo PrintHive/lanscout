@@ -6,7 +6,7 @@ lanscout queries six sources at the same time and merges what they report into o
 
 | Source | What it finds |
 | --- | --- |
-| `mdns` | Hostnames and DNS-SD services, including Thread border routers (`_meshcop._udp`) and Matter (`_matter._tcp`) |
+| `mdns` | Hostnames and DNS-SD services, including Thread border routers (`_meshcop._udp`), Matter (`_matter._tcp`), and OctoPrint printer hosts (`_octoprint._tcp`) |
 | `ssdp` | UPnP devices such as routers, TVs, and media servers, and Bambu Lab printer announcements |
 | `arp` | MAC addresses of every host the kernel has resolved, including hosts that answer nothing |
 | `tcp` | Open ports from a concurrent connect sweep of each attached subnet |
@@ -39,7 +39,7 @@ lanscout --only mdns,ssdp --timeout 1000
 lanscout --subnet 192.168.50.0/24       # sweep a mesh or VLAN subnet this machine is not on
 lanscout --interface en0                # restrict to one interface
 lanscout --tailscale-routes             # also sweep LAN subnets advertised by tailnet peers
-lanscout --printers                     # only Bambu Lab and Klipper printers, 4 s budget
+lanscout --printers                     # only Bambu Lab, Klipper, and OctoPrint printers, 4 s budget
 lanscout --watch                        # report devices as they join (+) and leave (-) until Ctrl-C
 lanscout --watch-for 30000 --json       # watch for 30 s, then print every device present
 ```
@@ -92,7 +92,7 @@ interface Device {
   server?: string          // SSDP SERVER header
   location?: string        // SSDP description URL
   tailscale?: { nodeId, dnsName, os, online, routes }
-  printer?: Printer        // Bambu Lab or Klipper details; see "Find the 3D printers on your network"
+  printer?: Printer        // Bambu Lab, Klipper, or OctoPrint details; see "Find the 3D printers on your network"
   firstSeenMs: number
   lastSeenMs: number
 }
@@ -156,7 +156,7 @@ A device with no open port can only be re-sighted through ARP, mDNS, or SSDP. Fo
 
 ## Find the 3D printers on your network
 
-`lanscout --printers` lists every Bambu Lab and Klipper printer that lanscout finds:
+`lanscout --printers` lists every Bambu Lab, Klipper, and OctoPrint printer that lanscout finds:
 
 ```sh
 lanscout --printers
@@ -167,17 +167,19 @@ lanscout --printers --subnet 10.0.20.0/24   # printers on another VLAN
 `examples/find-printers.ts` does the same through the library API.
 
 ```
-IP             PRINTER              NAME     SERIAL           FIRMWARE     STATUS
-192.168.0.104  Snapmaker U1         Juniper  SN-TEST-0001     1.4.1        klippy ready, klipper 1.4.1.6
-192.168.0.106  Bambu Lab A1         Bramble  03900A000000002  01.05.00.00  lan mode, unbound, -53 dBm
-192.168.0.112  Bambu Lab X1 Carbon  Thistle  00M00A000000003  01.09.00.01  lan mode, unbound, -65 dBm
+IP             PRINTER                          NAME            SERIAL           FIRMWARE     STATUS
+192.168.0.104  Snapmaker U1                     Juniper         SN-TEST-0001     1.4.1        klippy ready, klipper 1.4.1.6
+192.168.0.106  Bambu Lab A1                     Bramble         03900A000000002  01.05.00.00  lan mode, unbound, -53 dBm
+192.168.0.109  Creality Ender-3 V2 (OctoPrint)  Workshop Ender                   2.0.2        web :5000/
+192.168.0.112  Bambu Lab X1 Carbon              Thistle         00M00A000000003  01.09.00.01  lan mode, unbound, -65 dBm
 ```
 
-lanscout identifies a printer in three ways:
+lanscout identifies a printer in four ways:
 
 - Bambu Lab printers send an SSDP `NOTIFY` on UDP port 1990 or 2021. In testing, each A1 and P1S sent one about every 10 seconds. An X1 Carbon and an H2D also answered a broadcast `M-SEARCH` within 210 ms. The message has the model, name, serial, firmware, LAN or cloud mode, and Wi-Fi signal.
 - Every Bambu Lab printer runs an MQTT broker on port 8883 with a certificate issued by `BBL CA`. The subject is the printer serial, and the first three characters of the serial give the model. The certificate check finds printers that have not announced yet.
 - Klipper printers answer Moonraker's `/printer/info` on port 7125. lanscout also reads `/machine/system_info`, which some vendors fill with the manufacturer, model, serial, and name.
+- OctoPrint advertises `_octoprint._tcp` over mDNS. The TXT record has the OctoPrint version, which lanscout reports as `firmware`, and the web interface's path; the SRV record has its port. When the OctoPrint owner has set them, lanscout also reports the instance name and the vendor and model of the printer. OctoPrint can put HTTP basic-auth credentials in the same TXT record, and lanscout never reads them. An OctoPrint printer has no serial, so it merges with the host's other reports by address.
 
 lanscout knows 15 Bambu Lab model codes, which cover 14 models. The H2C has two codes. `src/printers/bambu-models.ts` holds the table. `scripts/sync-bambu-models.mjs` generates it from the printer profiles in Bambu Studio. To add a model that Bambu releases, run `node scripts/sync-bambu-models.mjs`. A model missing from the table still appears, with its raw code in `modelCode`.
 

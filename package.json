@@ -1,7 +1,7 @@
 {
   "name": "@printhive/lanscout",
   "version": "0.3.1",
-  "description": "Find the devices on a local network in about 2 seconds over mDNS, SSDP, ARP, TCP, and Tailscale, including Bambu Lab and Klipper printers",
+  "description": "Find the devices on a local network in about 2 seconds over mDNS, SSDP, ARP, TCP, and Tailscale, including Bambu Lab, Klipper, and OctoPrint printers",
   "keywords": [
     "discovery",
     "mdns",
@@ -18,7 +18,8 @@
     "3d-printer",
     "bambu-lab",
     "klipper",
-    "moonraker"
+    "moonraker",
+    "octoprint"
   ],
   "license": "MIT",
   "author": "PrintHive",
