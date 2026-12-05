@@ -25,33 +25,33 @@ const mutants = [
   {
     bug: "cfa5c8c: a printer with another serial merged into a gone printer that still held the address",
     file: "src/registry.ts",
-    find: "    this.#reclaimAddresses(keys, now)\n",
-    replace: "",
+    find: "const reclaimed = this.#reclaimAddresses(keys, now)",
+    replace: "const reclaimed: ReadonlyArray<DeviceEvent> = []",
     expect: "no present device"
   },
   {
     bug: "#4: a live printer that lost its address to another printer sent no event",
     file: "src/registry.ts",
-    find: "this.#reclaimed.push({ _tag: \"DeviceUpdated\", device, formerIds: [] })",
+    find: "if (wasLive && holder.addresses.size > 0) events.push(this.#report(holder, \"DeviceUpdated\", snapshot(holder), now))",
     replace: "",
     expect: "both at 192.0.2.41"
   },
   {
     bug: "#5: the device that takes an address was reported before the device that lost it",
-    file: "src/discover.ts",
-    find: "  for (const reclaimed of registry.takeReclaimed()) onEvent(reclaimed)\n  if (event) onEvent(event)\n",
-    replace: "  if (event) onEvent(event)\n  for (const reclaimed of registry.takeReclaimed()) onEvent(reclaimed)\n",
+    file: "src/registry.ts",
+    find: "return own ? [...reclaimed, own] : reclaimed",
+    replace: "return own ? [own, ...reclaimed] : reclaimed",
     expect: "both at"
   },
   {
-    bug: "4435b5a: a DeviceUpdated from address expiry did not restart the DeviceSeen interval",
+    bug: "4435b5a: an event made outside #report (address expiry's DeviceUpdated) did not restart the DeviceSeen interval",
     file: "src/registry.ts",
-    find: "      draft.reportedFields = fieldsOf(device)\n      draft.reportedSeenMs = now\n",
-    replace: "      draft.reportedFields = fieldsOf(device)\n",
+    find: "      events.push(this.#report(draft, \"DeviceUpdated\", snapshot(draft), now))\n",
+    replace: "      const device = snapshot(draft)\n      draft.reportedFields = JSON.stringify({ ...device, firstSeenMs: undefined, lastSeenMs: undefined })\n      events.push({ _tag: \"DeviceUpdated\", device, formerIds: [] })\n",
     expect: "inside sightingEveryMs"
   },
   {
-    bug: "this PR: a stale ARP entry linked two printers through the departed printer's MAC",
+    bug: "#8: a stale ARP entry linked two printers through the departed printer's MAC",
     file: "src/registry.ts",
     find: "    if (this.#serialsLinkedBy(keys).size > 1) return undefined\n",
     replace: "",

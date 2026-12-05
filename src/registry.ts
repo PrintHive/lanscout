@@ -32,12 +32,13 @@ interface Draft {
   /** Last answer from the device itself. ARP doesn't count: a cache entry outlives the device by minutes. */
   lastHeardMs: number
   lastCheckMs: number
-  /** The id last reported in an event; undefined until the first event. */
+  /** The id last reported in an event; undefined until the first event. Written only by `Registry.#report`. */
   reportedId?: string | undefined
-  /** Fields last reported, minus timestamps, so a re-sighting that changes nothing stays quiet. */
+  /** Fields last reported, minus timestamps, so a re-sighting that changes nothing stays quiet. Written only by `#report`. */
   reportedFields?: string | undefined
-  /** When this device's last event was sent, to throttle `DeviceSeen`. */
+  /** When this device's last event was sent, to throttle `DeviceSeen`. Written only by `#report`. */
   reportedSeenMs: number
+  /** Whether the last event was `DeviceGone`. Written only by `#report`. */
   gone: boolean
 }
 
@@ -252,7 +253,6 @@ export class Registry {
   readonly #parent = new Map<Key, Key>()
   readonly #drafts = new Map<Key, Draft>()
   readonly #networks: ReadonlyArray<Network>
-  readonly #reclaimed: Array<DeviceEvent> = []
   readonly #sightingEveryMs: number | undefined
 
   /** With `sightingEveryMs`, a sighting that changes nothing returns `DeviceSeen`, at most once per that interval per device. */
@@ -274,13 +274,20 @@ export class Registry {
   }
 
   /**
-   * Records an observation. Returns the event it causes. When nothing but `lastSeenMs` changed, that is `DeviceSeen`
-   * if `sightingEveryMs` has passed since this device's last event, and undefined otherwise.
+   * Records an observation and returns the events it causes, in the order a consumer must apply them. A device that
+   * lost an address to this sighting comes first, so the address is freed before it is taken. The sighted device's own
+   * event comes last. When nothing but `lastSeenMs` changed, that is `DeviceSeen` if `sightingEveryMs` has passed since
+   * the device's last event, and nothing otherwise.
    */
-  add(o: Observation, now: number): DeviceEvent | undefined {
+  add(o: Observation, now: number): ReadonlyArray<DeviceEvent> {
     const handler = handlers[o._tag] as Handler<typeof o._tag>
     const keys = handler.keys(o as never)
-    this.#reclaimAddresses(keys, now)
+    const reclaimed = this.#reclaimAddresses(keys, now)
+    const own = this.#addSighting(o, handler, keys, now)
+    return own ? [...reclaimed, own] : reclaimed
+  }
+
+  #addSighting(o: Observation, handler: Handler<Observation["_tag"]>, keys: ReadonlyArray<Key>, now: number): DeviceEvent | undefined {
     if (this.#serialsLinkedBy(keys).size > 1) return undefined
     const formerIds: Array<string> = []
     let absorbedLive = false
@@ -329,20 +336,28 @@ export class Registry {
     draft.lastSeenMs = now
     if (o._tag !== "Arp") draft.lastHeardMs = now
     const device = snapshot(draft)
-    const fields = fieldsOf(device)
     const wasLive = (draft.reportedId !== undefined && !draft.gone) || absorbedLive
-    if (draft.reportedId !== undefined && draft.reportedId !== device.id) formerIds.push(draft.reportedId)
-    const changed = fields !== draft.reportedFields || formerIds.length > 0
-    draft.reportedId = device.id
-    draft.reportedFields = fields
-    draft.gone = false
-    if (!wasLive || changed) {
-      draft.reportedSeenMs = now
-      return wasLive ? { _tag: "DeviceUpdated", device, formerIds } : { _tag: "DeviceAdded", device }
+    if (!wasLive) return this.#report(draft, "DeviceAdded", device, now)
+    if (fieldsOf(device) !== draft.reportedFields || formerIds.length > 0 || draft.reportedId !== device.id) {
+      return this.#report(draft, "DeviceUpdated", device, now, formerIds)
     }
     if (this.#sightingEveryMs === undefined || now - draft.reportedSeenMs < this.#sightingEveryMs) return undefined
+    return this.#report(draft, "DeviceSeen", device, now)
+  }
+
+  /**
+   * Makes every event the registry sends, and records it as the device's last report: its id, its fields, when it was
+   * sent, and whether it said the device is gone. Later events compare against that record, so an event made anywhere
+   * else would leave it stale. `formerIds` gains the device's last reported id when the id changed.
+   */
+  #report(draft: Draft, tag: DeviceEvent["_tag"], device: Device, now: number, formerIds: ReadonlyArray<string> = []): DeviceEvent {
+    const renamed = draft.reportedId !== undefined && draft.reportedId !== device.id && !formerIds.includes(draft.reportedId)
+    const former = renamed ? [...formerIds, draft.reportedId!] : formerIds
+    draft.reportedId = device.id
+    draft.reportedFields = fieldsOf(device)
     draft.reportedSeenMs = now
-    return { _tag: "DeviceSeen", device }
+    draft.gone = tag === "DeviceGone"
+    return tag === "DeviceUpdated" ? { _tag: tag, device, formerIds: former } : { _tag: tag, device }
   }
 
   /**
@@ -356,8 +371,7 @@ export class Registry {
       if (draft.gone) continue
       const last = draft.openPorts.size > 0 ? draft.lastHeardMs : draft.lastSeenMs
       if (last <= now - staleAfterMs) {
-        draft.gone = true
-        events.push({ _tag: "DeviceGone", device: snapshot(draft) })
+        events.push(this.#report(draft, "DeviceGone", snapshot(draft), now))
         continue
       }
       const stale = [...draft.addresses].filter(([, a]) => freshness(draft, a) <= now - staleAfterMs)
@@ -366,10 +380,7 @@ export class Registry {
         draft.addresses.delete(ip)
         this.#unlink(draft, `ip:${ip}`)
       }
-      const device = snapshot(draft)
-      draft.reportedFields = fieldsOf(device)
-      draft.reportedSeenMs = now
-      events.push({ _tag: "DeviceUpdated", device, formerIds: [] })
+      events.push(this.#report(draft, "DeviceUpdated", snapshot(draft), now))
     }
     return events
   }
@@ -377,31 +388,25 @@ export class Registry {
   /**
    * A printer sighted at an address held by a record with a different serial has taken that address over, as when
    * DHCP hands a departed printer's lease to another. The old record loses the address, so the two never merge.
+   * Returns the events for live records that lost an address: `DeviceGone`, with the address, for one left with none,
+   * and `DeviceUpdated` otherwise. Two live printers claiming one address is an address conflict, and the newer claim wins.
    */
-  #reclaimAddresses(keys: ReadonlyArray<Key>, now: number): void {
+  #reclaimAddresses(keys: ReadonlyArray<Key>, now: number): ReadonlyArray<DeviceEvent> {
     const serial = keys.find((k) => k.startsWith("sn:"))
-    if (serial === undefined) return
+    if (serial === undefined) return []
+    const events: Array<DeviceEvent> = []
     for (const key of keys) {
       if (!key.startsWith("ip:") || !this.#parent.has(key)) continue
       const holder = this.#drafts.get(this.#find(key))!
       if (![...holder.keys].some((k) => k.startsWith("sn:") && k !== serial)) continue
       const wasLive = holder.reportedId !== undefined && !holder.gone
-      // Two live printers claiming one address is an address conflict; the newer claim wins, and a record left
-      // without an address is gone until its next sighting elsewhere.
-      const last = holder.addresses.size === 1 && wasLive ? snapshot(holder) : undefined
+      if (wasLive && holder.addresses.size === 1) events.push(this.#report(holder, "DeviceGone", snapshot(holder), now))
       // SAFETY: an `ip:` key's suffix is the address it was made from.
       holder.addresses.delete(key.slice(3) as Ipv4)
       this.#unlink(holder, key)
-      if (holder.addresses.size === 0) {
-        holder.gone = true
-        if (last) this.#reclaimed.push({ _tag: "DeviceGone", device: last })
-      } else if (wasLive) {
-        const device = snapshot(holder)
-        holder.reportedFields = fieldsOf(device)
-        holder.reportedSeenMs = now
-        this.#reclaimed.push({ _tag: "DeviceUpdated", device, formerIds: [] })
-      }
+      if (wasLive && holder.addresses.size > 0) events.push(this.#report(holder, "DeviceUpdated", snapshot(holder), now))
     }
+    return events
   }
 
   /**
@@ -417,14 +422,6 @@ export class Registry {
       for (const k of this.#drafts.get(this.#find(key))!.keys) if (k.startsWith("sn:")) serials.add(k)
     }
     return serials
-  }
-
-  /**
-   * Events for other devices caused by the last `add`: a live printer that lost an address to another printer's
-   * sighting. Emit them before the event `add` returned.
-   */
-  takeReclaimed(): ReadonlyArray<DeviceEvent> {
-    return this.#reclaimed.splice(0)
   }
 
   /**

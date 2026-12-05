@@ -1,11 +1,11 @@
 ---
 name: verify-registry
-description: Model-check lanscout's device registry against its event promises. Use when a change touches src/registry.ts, the record step in src/discover.ts, or the Observation and Device types in src/domain.ts, or when a watch reports wrong, missing, merged, or duplicate devices.
+description: Model-check lanscout's device registry against its event promises. Use when a change touches src/registry.ts or the Observation and Device types in src/domain.ts, or when a watch reports wrong, missing, merged, or duplicate devices.
 ---
 
 # Verify the registry
 
-`test/registry.model.test.ts` runs the real `Registry` and the watch loop's `record` step through every sequence of up to 6 steps drawn from a fixed set of observations, clock advances, and expiry ticks. After every step it checks five promises a `lanscout --watch` consumer relies on:
+`test/registry.model.test.ts` runs the real `Registry` through every sequence of up to 6 steps drawn from a fixed set of observations, clock advances, and expiry ticks. After every step it checks five promises a `lanscout --watch` consumer relies on:
 
 1. **Events alone are enough.** A consumer that applies each event the way `runWatch` in `src/cli.ts` does holds exactly the devices `registry.devices()` holds, field for field except `lastSeenMs`. Harm when broken: a watch shows a device at an address it left, or misses one.
 2. **One device per address.** After each single event, no two devices the consumer holds share an address. Harm: two printers listed at one IP, because the device that took an address was reported before the one that lost it.
@@ -39,15 +39,15 @@ If a mutant in `scripts/registry-model-mutants.mjs` reports `STALE`, the code it
 
 Verified: every order of the 9 steps in `STEPS`, up to 6 steps in CI and 7 when run by hand, against the real code. The steps cover two printers that trade one address, a printer that moves address, a cached ARP entry, an open port, an mDNS host, an addressless Tailscale peer, a 35 s clock advance, and an expiry tick with `staleAfterMs` 60 s and `sightingEveryMs` 30 s.
 
-Not verified: sequences longer than the bound, observations outside the step set (SSDP, more than two printers or addresses, two MACs), liveness checks from `registry.due`, the sources themselves, and the `Stream` wiring in `fold` beyond the `record` step and `expire`.
+Not verified: sequences longer than the bound, observations outside the step set (SSDP, more than two printers or addresses, two MACs), liveness checks from `registry.due`, the sources themselves, and the `Stream` wiring in `fold`.
 
 ## Coverage
 
 | Promise | Code it covers |
 | --- | --- |
-| 1, 2 | `Registry.add`, `Registry.expire`, `Registry.takeReclaimed`, `#reclaimAddresses`, `#unlink` in `src/registry.ts`; `record` in `src/discover.ts` |
+| 1, 2 | `Registry.add`, `Registry.expire`, `#report`, `#reclaimAddresses`, `#unlink` in `src/registry.ts` |
 | 3, 4 | `#reclaimAddresses`, `#serialsLinkedBy`, `absorb`, `mergePrinter` in `src/registry.ts` |
-| 5 | `Registry.add`, `Registry.expire`, `#reclaimAddresses` (`reportedSeenMs`) in `src/registry.ts` |
+| 5 | `#report`, which every event passes through, in `src/registry.ts` |
 
 Past bugs the mutants put back: `4b0981e`, `cfa5c8c`, #4, #5, `4435b5a`, and the stale-ARP printer merge this check found.
 
