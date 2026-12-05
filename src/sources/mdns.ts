@@ -13,10 +13,6 @@ const GROUP = "224.0.0.251"
 const PORT = 5353
 const META = "_services._dns-sd._udp.local"
 
-/**
- * Seeds alongside the DNS-SD meta query. Thread border routers (`_meshcop`) and Matter
- * (`_matter`, `_matterc`) cover mesh smart-home fabrics; the rest are common LAN services.
- */
 export const seedServiceTypes: ReadonlyArray<string> = [
   "_http._tcp.local", "_googlecast._tcp.local", "_airplay._tcp.local", "_raop._tcp.local",
   "_ipp._tcp.local", "_printer._tcp.local", "_hap._tcp.local", "_smb._tcp.local",
@@ -30,11 +26,9 @@ const serviceTypeOf = (instance: string): string | undefined => {
   return i === -1 ? undefined : `${labels[i]}.${labels[i + 1]}`
 }
 
-/** Service types advertised in answers to the DNS-SD meta query, for a follow-up round. */
 export const advertisedServiceTypes = (msg: DnsMessage): ReadonlyArray<string> =>
   msg.records.flatMap((r) => (r.type === "PTR" && r.name.toLowerCase() === META ? [r.target] : []))
 
-/** Groups one response's records into an observation per IPv4 host it describes. */
 export const observationsFromMessage = (msg: DnsMessage, from: Ipv4): ReadonlyArray<Observation> => {
   if (!msg.isResponse) return []
   const records = msg.records.filter((r) => r.ttl > 0)
@@ -84,7 +78,7 @@ export const mdns = (cfg: Config): Stream.Stream<Observation, SourceFailed> =>
         try {
           socket.addMembership(GROUP, n.address)
         } catch {
-          // Already joined on this interface by an earlier attachment with the same address.
+          // The OS refuses a second join of one group on one address, which two attachments with the same address cause.
         }
       }
       const asked = new Set<string>([META, ...seedServiceTypes])

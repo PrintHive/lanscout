@@ -20,7 +20,6 @@ type TailnetPeers = Effect.Effect<ReadonlyArray<Observation>, SourceFailed>
 
 type Prober = "tcp" | "printer"
 
-/** Sources that find hosts on their own. */
 const discoverers: {
   readonly [S in Exclude<Source, Prober>]: (cfg: Config, tailnet: TailnetPeers) => Stream.Stream<Observation, SourceFailed>
 } = {
@@ -30,7 +29,6 @@ const discoverers: {
   tailscale
 }
 
-/** Sources that examine each live host the discoverers report, plus routed targets. */
 const probers: { readonly [S in Prober]: (cfg: Config, targets: Stream.Stream<Ipv4>) => Stream.Stream<Observation> } = {
   tcp,
   printer
@@ -38,7 +36,6 @@ const probers: { readonly [S in Prober]: (cfg: Config, targets: Stream.Stream<Ip
 
 const isProber = (s: Source): s is Prober => s in probers
 
-/** Addresses an observation proves are reachable now. */
 const liveIps = (o: Observation): ReadonlyArray<Ipv4> =>
   o._tag === "Tailscale" ? (o.online ? o.tailnetIps : []) : o._tag === "Tcp" ? [] : [o.ip]
 

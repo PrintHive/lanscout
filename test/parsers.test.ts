@@ -1,3 +1,4 @@
+import type * as dgram from "node:dgram"
 import { describe, expect, it } from "vitest"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -9,6 +10,8 @@ import { decodeMessage, encodeQuery, RecordType } from "../src/sources/dns.ts"
 import { advertisedServiceTypes, observationsFromMessage } from "../src/sources/mdns.ts"
 import { parseSsdp } from "../src/sources/ssdp.ts"
 import { parseTailscaleStatus } from "../src/sources/tailscale.ts"
+import { sendVia } from "../src/sources/udp.ts"
+import { resolveConfig } from "../src/config.ts"
 
 const ip = (s: string) => s as Ipv4
 
@@ -215,5 +218,35 @@ describe("tailscale", () => {
   it("fails when the backend is not running", async () => {
     const exit = await Effect.runPromiseExit(parseTailscaleStatus(status({}, "Stopped")))
     expect(Exit.isFailure(exit)).toBe(true)
+  })
+})
+
+describe("udp", () => {
+  it("sends each datagram on the interface it names, even when sends on one socket overlap", async () => {
+    const wire: Array<string> = []
+    let iface = ""
+    const socket = {
+      setMulticastInterface: (address: string) => void (iface = address),
+      // Like Node's dgram, the datagram leaves after an address lookup on a later tick, on the interface set by then.
+      send: (_payload: Buffer, _port: number, address: string, callback: () => void) =>
+        process.nextTick(() => {
+          wire.push(`${address} via ${iface}`)
+          callback()
+        })
+    } as unknown as dgram.Socket
+    await Effect.runPromise(Effect.all([
+      sendVia(socket, Buffer.alloc(0), 5353, "224.0.0.251", "192.0.2.1"),
+      sendVia(socket, Buffer.alloc(0), 5353, "224.0.0.252", "198.51.100.1")
+    ], { concurrency: "unbounded" }))
+    expect(wire).toEqual(["224.0.0.251 via 192.0.2.1", "224.0.0.252 via 198.51.100.1"])
+  })
+})
+
+describe("config", () => {
+  it("repeats rounds often enough that a device that stays is seen twice before it can go stale", () => {
+    for (const staleAfterMs of [3000, 60_000, 180_000, 600_000]) {
+      const { roundMaxMs } = resolveConfig({ staleAfterMs }, [])
+      expect(2 * roundMaxMs).toBeLessThan(staleAfterMs)
+    }
   })
 })

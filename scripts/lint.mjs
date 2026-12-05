@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-/**
- * Repo rules that TypeScript can't express. Each rule's message names the fix. Run with `pnpm lint`; CI runs it too.
- * `--root <dir>` lints a copy of the repo at `<dir>` instead, to prove a rule fails on a past mistake.
- */
 import * as fs from "node:fs"
 import * as path from "node:path"
 
@@ -11,7 +7,6 @@ const root = rootArg === -1 ? path.resolve(import.meta.dirname, "..") : path.res
 const read = (file) => (fs.existsSync(path.join(root, file)) ? fs.readFileSync(path.join(root, file), "utf8") : "")
 const lineOf = (text, index) => text.slice(0, index).split("\n").length
 
-/** The source text of a class method, from its signature to its closing brace at the same indent. */
 const methodSpan = (text, name) => {
   const start = text.search(new RegExp(`^  ${name}\\(`, "m"))
   if (start === -1) return undefined
@@ -44,11 +39,9 @@ const rules = [
   }
 ]
 
-/** Fenced code blocks in a Markdown file: their language, first line number, and text. */
 const codeBlocks = (text) =>
   [...text.matchAll(/^```(\w*)\n([\s\S]*?)^```$/gm)].map((m) => ({ lang: m[1], line: lineOf(text, m.index) + 1, code: m[2] }))
 
-/** The field names of an interface, from its source text. */
 const fieldsOf = (body) => [...body.matchAll(/^\s+(?:readonly\s+)?(\w+)\??:/gm)].map((m) => m[1])
 
 rules.push(
