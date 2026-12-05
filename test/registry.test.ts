@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { Device, Ipv4, Mac, Network, Observation } from "../src/domain.ts"
+import type { Device, Iface, Ipv4, Mac, Network, Observation } from "../src/domain.ts"
 import { ConfigError, resolveConfig } from "../src/config.ts"
 import { Registry } from "../src/registry.ts"
 
@@ -7,9 +7,9 @@ const ip = (s: string) => s as Ipv4
 const mac = (s: string) => s as Mac
 
 const networks: ReadonlyArray<Network> = [
-  { iface: "en0", kind: "lan", address: ip("192.168.0.126"), prefix: 24 },
-  { iface: "en1", kind: "lan", address: ip("192.168.50.3"), prefix: 24 },
-  { iface: "utun4", kind: "tailnet", address: ip("100.64.0.2"), prefix: 32 }
+  { iface: "en0" as Iface, kind: "lan", address: ip("192.168.0.126"), prefix: 24 },
+  { iface: "en1" as Iface, kind: "lan", address: ip("192.168.50.3"), prefix: 24 },
+  { iface: "utun4" as Iface, kind: "tailnet", address: ip("100.64.0.2"), prefix: 32 }
 ]
 
 const run = (observations: ReadonlyArray<Observation>) => {
@@ -21,7 +21,7 @@ const run = (observations: ReadonlyArray<Observation>) => {
 describe("Registry", () => {
   it("merges ARP, mDNS, and TCP observations of one IP into one device", () => {
     const [device, ...rest] = run([
-      { _tag: "Arp", ip: ip("192.168.0.40"), mac: mac("02:00:00:00:00:40"), iface: "en0" },
+      { _tag: "Arp", ip: ip("192.168.0.40"), mac: mac("02:00:00:00:00:40"), iface: "en0" as Iface },
       { _tag: "Mdns", ip: ip("192.168.0.40"), hostname: "brwf8.local.", services: ["_ipp._tcp"] },
       { _tag: "Tcp", ip: ip("192.168.0.40"), port: 631 }
     ])
@@ -49,8 +49,8 @@ describe("Registry", () => {
 
   it("collapses one device seen on two bands with two MACs and two IPs once its hostname links them", () => {
     const devices = run([
-      { _tag: "Arp", ip: ip("192.168.0.53"), mac: mac("02:00:00:00:00:53"), iface: "en0" },
-      { _tag: "Arp", ip: ip("192.168.50.53"), mac: mac("06:00:00:00:00:53"), iface: "en1" },
+      { _tag: "Arp", ip: ip("192.168.0.53"), mac: mac("02:00:00:00:00:53"), iface: "en0" as Iface },
+      { _tag: "Arp", ip: ip("192.168.50.53"), mac: mac("06:00:00:00:00:53"), iface: "en1" as Iface },
       { _tag: "Mdns", ip: ip("192.168.0.53"), hostname: "Alexs-iMac.local", services: [] },
       { _tag: "Mdns", ip: ip("192.168.50.53"), hostname: "alexs-imac.local", services: ["_airplay._tcp"] }
     ])
@@ -64,7 +64,7 @@ describe("Registry", () => {
 
   it("links a tailnet peer to its LAN presence through the direct endpoint", () => {
     const devices = run([
-      { _tag: "Arp", ip: ip("192.168.0.53"), mac: mac("02:00:00:00:00:53"), iface: "en0" },
+      { _tag: "Arp", ip: ip("192.168.0.53"), mac: mac("02:00:00:00:00:53"), iface: "en0" as Iface },
       {
         _tag: "Tailscale",
         nodeId: "n1",
@@ -107,7 +107,7 @@ describe("Registry identity guards", () => {
 })
 
 describe("Registry events", () => {
-  const arp40: Observation = { _tag: "Arp", ip: ip("192.168.0.40"), mac: mac("02:00:00:00:00:40"), iface: "en0" }
+  const arp40: Observation = { _tag: "Arp", ip: ip("192.168.0.40"), mac: mac("02:00:00:00:00:40"), iface: "en0" as Iface }
 
   it("reports a first sighting as added and stays quiet on a re-sighting that changes nothing", () => {
     const registry = new Registry(networks)
@@ -144,9 +144,9 @@ describe("Registry events", () => {
       { _tag: "Tcp", ip: ip("192.168.0.20"), port: 22 },
       { _tag: "Mdns", ip: ip("192.168.0.20"), hostname: "laptop.local", services: [] },
       { _tag: "Tcp", ip: ip("192.168.50.20"), port: 22 },
-      { _tag: "Arp", ip: ip("192.168.50.20"), mac: mac("02:00:00:00:50:20"), iface: "en1" },
+      { _tag: "Arp", ip: ip("192.168.50.20"), mac: mac("02:00:00:00:50:20"), iface: "en1" as Iface },
       { _tag: "Mdns", ip: ip("192.168.50.20"), hostname: "laptop.local", services: ["_ssh._tcp"] },
-      { _tag: "Arp", ip: ip("192.168.0.20"), mac: mac("02:00:00:00:00:20"), iface: "en0" },
+      { _tag: "Arp", ip: ip("192.168.0.20"), mac: mac("02:00:00:00:00:20"), iface: "en0" as Iface },
       arp40
     ]
     observations.forEach((o, i) => {
@@ -163,7 +163,7 @@ describe("Registry events", () => {
 })
 
 describe("Registry liveness", () => {
-  const arp: Observation = { _tag: "Arp", ip: ip("192.168.0.30"), mac: mac("02:00:00:00:00:30"), iface: "en0" }
+  const arp: Observation = { _tag: "Arp", ip: ip("192.168.0.30"), mac: mac("02:00:00:00:00:30"), iface: "en0" as Iface }
   const port: Observation = { _tag: "Tcp", ip: ip("192.168.0.30"), port: 62078 }
 
   it("lets a stale ARP entry keep a device with no open port present", () => {
@@ -208,7 +208,7 @@ describe("Registry address moves", () => {
     via: "ssdp",
     printer: { kind: "bambu", serial: "01S00A000000001", modelCode: "C11" }
   })
-  const arpAt = (address: string): Observation => ({ _tag: "Arp", ip: ip(address), mac: mac("02:00:00:00:00:41"), iface: "en0" })
+  const arpAt = (address: string): Observation => ({ _tag: "Arp", ip: ip(address), mac: mac("02:00:00:00:00:41"), iface: "en0" as Iface })
   const portAt = (address: string): Observation => ({ _tag: "Tcp", ip: ip(address), port: 8883 })
 
   it("reports the new address as current as soon as a printer is heard there", () => {
@@ -333,7 +333,7 @@ describe("Registry printer identity", () => {
   it("does not merge two printers when the ARP cache still maps an address to the printer that left it", () => {
     const registry = new Registry(networks)
     const printerAt = (serial: string): Observation => ({ _tag: "Printer", ip: ip("192.0.2.41"), via: "printer", printer: { kind: "bambu", serial, modelCode: "C11" } })
-    const cached: Observation = { _tag: "Arp", ip: ip("192.0.2.41"), mac: mac("02:00:00:00:00:41"), iface: "en0" }
+    const cached: Observation = { _tag: "Arp", ip: ip("192.0.2.41"), mac: mac("02:00:00:00:00:41"), iface: "en0" as Iface }
     registry.add(cached, 0)
     registry.add(printerAt("01S00A000000002"), 0)
     registry.add(printerAt("01S00A000000001"), 0)
