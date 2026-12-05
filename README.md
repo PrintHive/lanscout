@@ -187,7 +187,7 @@ Bambu Studio binds UDP port 2021. If Bambu Studio is running, lanscout listens o
 
 ## One record per device, across bands, subnets, and the tailnet
 
-A device can appear with more than one address. A laptop on the 2.4 GHz and 5 GHz SSIDs of a mesh system can have two IPs and two MACs. A tailnet peer has a `100.x` address and also a LAN address. lanscout gives every observation a set of identifiers: IP, MAC, mDNS hostname, UPnP UUID, printer serial, and Tailscale node ID. A union-find structure groups any observations that share an identifier, even through a chain of other observations. The result is one `Device` with all of its addresses and the `networks` it was seen on.
+A device can appear with more than one address. A laptop on the 2.4 GHz and 5 GHz SSIDs of a mesh system can have two IPs and two MACs. A tailnet peer has a `100.x` address and also a LAN address. lanscout gives every observation a set of identifiers: IP, MAC, mDNS hostname, UPnP UUID, printer serial, and Tailscale node ID. A union-find structure groups any observations that share an identifier, even through a chain of other observations. The result is one `Device` with all of its addresses and the `networks` it was seen on. A printer serial is proof of identity, so an observation that would link two printers with different serials is ignored. That happens when the ARP cache still maps an address to the printer that held it before a DHCP move.
 
 Multicast queries go out on every attached IPv4 interface, so each band or mesh subnet the host is on gets its own query. To reach a subnet the host is not attached to, pass `--subnet` on the CLI or `subnets` in the library. Multicast does not cross routers, so on those subnets lanscout uses only the TCP sweep and the printer probe.
 
@@ -214,6 +214,8 @@ pnpm build
 ```
 
 CI runs these checks on Node 22, 24, and 26 for every pull request, and runs the built package on Node 20.
+
+`pnpm test` includes a bounded model check of the device registry, `test/registry.model.test.ts`. It runs every sequence of up to six observations, clock advances, and expiry ticks from a fixed set through the real registry, and checks that a watch consumer's view stays correct. `node scripts/registry-model-mutants.mjs` puts each past registry bug back and confirms the check catches it. `.claude/skills/verify-registry/SKILL.md` explains how to read a failure.
 
 To release, set the new version and push its tag. The release workflow publishes to npm with provenance.
 
