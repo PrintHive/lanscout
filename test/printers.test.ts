@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { Ipv4, Mac, Network } from "../src/domain.ts"
+import type { Iface, Ipv4, Mac, Network } from "../src/domain.ts"
 import { printerFromCertificate } from "../src/printers/bambu.ts"
 import { klipperFromMoonraker } from "../src/printers/klipper.ts"
 import { Registry } from "../src/registry.ts"
@@ -109,12 +109,12 @@ describe("Moonraker", () => {
 })
 
 describe("printer identity", () => {
-  const networks: ReadonlyArray<Network> = [{ iface: "en0", kind: "lan", address: ip("192.168.0.126"), prefix: 24 }]
+  const networks: ReadonlyArray<Network> = [{ iface: "en0" as Iface, kind: "lan", address: ip("192.168.0.126"), prefix: 24 }]
 
   it("merges the SSDP announcement and the certificate of one Bambu printer by serial", () => {
     const registry = new Registry(networks)
     registry.add({ _tag: "Printer", ip: ip("192.168.0.120"), via: "printer", printer: { kind: "bambu", serial: "01P00A000000001", model: "P1S" } }, 1)
-    registry.add({ _tag: "Arp", ip: ip("192.168.0.120"), mac: "02:00:00:00:01:20" as Mac, iface: "en0" }, 2)
+    registry.add({ _tag: "Arp", ip: ip("192.168.0.120"), mac: "02:00:00:00:01:20" as Mac, iface: "en0" as Iface }, 2)
     const ssdp = parseSsdp(notify(p1s), ip("192.168.0.120"))!
     registry.add(ssdp, 3)
     const [device, ...rest] = registry.devices()

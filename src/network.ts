@@ -1,5 +1,5 @@
 import type { NetworkInterfaceInfo } from "node:os"
-import type { Ipv4, Network } from "./domain.ts"
+import type { Iface, Ipv4, Network } from "./domain.ts"
 import { intToIpv4, ipv4ToInt, parseIpv4 } from "./domain.ts"
 
 const CGNAT = ipv4ToInt("100.64.0.0" as Ipv4)
@@ -27,12 +27,12 @@ export const localNetworks = (
       const address = info.family === "IPv4" && !info.internal ? parseIpv4(info.address) : undefined
       if (!address) return []
       const prefix = parseCidr(info.cidr ?? `${address}/32`)?.prefix ?? 32
-      return [{ iface, address, prefix, kind: isTailnetIp(address) ? "tailnet" : "lan" } as const]
+      return [{ iface: iface as Iface, address, prefix, kind: isTailnetIp(address) ? "tailnet" : "lan" } as const]
     })
   )
 
 export const networkOf = (ip: Ipv4, networks: ReadonlyArray<Network>): Network | undefined => {
-  if (isTailnetIp(ip)) return networks.find((n) => n.kind === "tailnet") ?? { iface: "tailnet", kind: "tailnet", address: ip, prefix: 10 }
+  if (isTailnetIp(ip)) return networks.find((n) => n.kind === "tailnet") ?? { iface: "tailnet" as Iface, kind: "tailnet", address: ip, prefix: 10 }
   let best: Network | undefined
   for (const n of networks) {
     if (n.kind === "lan" && inCidr(ip, n.address, n.prefix) && (!best || n.prefix > best.prefix)) best = n

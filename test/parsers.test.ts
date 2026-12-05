@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
-import type { Ipv4 } from "../src/domain.ts"
+import type { Iface, Ipv4, Network } from "../src/domain.ts"
 import { parseIpv4, parseMac } from "../src/domain.ts"
 import { hostsOf, localNetworks, networkOf } from "../src/network.ts"
-import { onSelectedInterfaces, parseArpTable, parseProcNetArp, parseWindowsArp } from "../src/sources/arp.ts"
+import { arpObservations, parseArpTable, parseProcNetArp, parseWindowsArp } from "../src/sources/arp.ts"
 import { decodeMessage, encodeQuery, RecordType } from "../src/sources/dns.ts"
 import { advertisedServiceTypes, observationsFromMessage } from "../src/sources/mdns.ts"
 import { parseSsdp } from "../src/sources/ssdp.ts"
@@ -95,6 +95,8 @@ describe("ssdp", () => {
 })
 
 describe("arp", () => {
+  const ethernet: Network = { iface: "Ethernet" as Iface, address: parseIpv4("192.0.2.10")!, prefix: 24, kind: "lan" }
+
   it("parses macOS arp -an, zero-padding octets and skipping incomplete and broadcast entries", () => {
     const text = [
       "? (169.254.169.254) at (incomplete) on en0 [ethernet]",
@@ -102,12 +104,12 @@ describe("arp", () => {
       "? (192.168.0.255) at ff:ff:ff:ff:ff:ff on en0 ifscope [ethernet]",
       "? (224.0.0.251) at 1:0:5e:0:0:fb on en0 ifscope permanent [ethernet]"
     ].join("\n")
-    expect(parseArpTable(text)).toEqual([{ _tag: "Arp", ip: "192.168.0.1", mac: "02:00:00:00:00:01", iface: "en0" }])
+    expect(parseArpTable(text)).toEqual([{ ip: "192.168.0.1", mac: "02:00:00:00:00:01", seenOn: "en0" }])
   })
 
   it("parses Linux arp -an", () => {
     expect(parseArpTable("? (10.0.0.7) at 3c:22:fb:01:02:03 [ether] on wlan0\n? (10.0.0.9) at <incomplete> on wlan0")).toEqual([
-      { _tag: "Arp", ip: "10.0.0.7", mac: "3c:22:fb:01:02:03", iface: "wlan0" }
+      { ip: "10.0.0.7", mac: "3c:22:fb:01:02:03", seenOn: "wlan0" }
     ])
   })
 
@@ -117,10 +119,10 @@ describe("arp", () => {
       "10.0.0.1         0x1         0x2         aa:bb:cc:dd:ee:01     *        eth0",
       "10.0.0.2         0x1         0x0         00:00:00:00:00:00     *        eth0"
     ].join("\n")
-    expect(parseProcNetArp(text)).toEqual([{ _tag: "Arp", ip: "10.0.0.1", mac: "aa:bb:cc:dd:ee:01", iface: "eth0" }])
+    expect(parseProcNetArp(text)).toEqual([{ ip: "10.0.0.1", mac: "aa:bb:cc:dd:ee:01", seenOn: "eth0" }])
   })
 
-  it("parses Windows arp -a per selected interface, names it, and drops broadcast, multicast, and unknown interfaces", () => {
+  it("parses Windows arp -a per selected interface, names it, and drops broadcast, multicast, and unselected interfaces", () => {
     const text = [
       "",
       "Interface: 192.0.2.10 --- 0x5",
@@ -133,20 +135,20 @@ describe("arp", () => {
       "  Internet Address      Physical Address      Type",
       "  198.51.100.7          02-00-00-00-00-02     dynamic"
     ].join("\r\n")
-    expect(parseWindowsArp(text, new Map([["192.0.2.10", "Ethernet"]]))).toEqual([
+    expect(arpObservations(parseWindowsArp(text), [ethernet])).toEqual([
       { _tag: "Arp", ip: "192.0.2.1", mac: "02:00:00:00:00:01", iface: "Ethernet" }
     ])
   })
 
   it("keeps only ARP entries from the selected interfaces", () => {
     const entries = parseArpTable("? (192.0.2.1) at 2:0:0:0:0:1 on en0 ifscope [ethernet]\n? (198.51.100.7) at 2:0:0:0:0:2 on en5 ifscope [ethernet]")
-    const en0 = { iface: "en0", address: parseIpv4("192.0.2.10")!, prefix: 24, kind: "lan" } as const
-    expect(onSelectedInterfaces(entries, [en0])).toEqual([{ _tag: "Arp", ip: "192.0.2.1", mac: "02:00:00:00:00:01", iface: "en0" }])
+    const en0: Network = { iface: "en0" as Iface, address: parseIpv4("192.0.2.10")!, prefix: 24, kind: "lan" }
+    expect(arpObservations(entries, [en0])).toEqual([{ _tag: "Arp", ip: "192.0.2.1", mac: "02:00:00:00:00:01", iface: "en0" }])
   })
 
   it("parses localized Windows arp -a headers", () => {
     const text = ["Schnittstelle: 192.0.2.10 --- 0x5", "  Internetadresse       Physische Adresse     Typ", "  192.0.2.1             02-00-00-00-00-01     dynamisch"].join("\r\n")
-    expect(parseWindowsArp(text, new Map([["192.0.2.10", "Ethernet"]]))).toEqual([
+    expect(arpObservations(parseWindowsArp(text), [ethernet])).toEqual([
       { _tag: "Arp", ip: "192.0.2.1", mac: "02:00:00:00:00:01", iface: "Ethernet" }
     ])
   })
