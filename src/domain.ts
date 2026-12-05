@@ -2,6 +2,8 @@ import * as Schema from "effect/Schema"
 
 export type Ipv4 = string & { readonly Ipv4: unique symbol }
 export type Mac = string & { readonly Mac: unique symbol }
+/** A local interface name, as `os.networkInterfaces()` reports it. Made only by `localNetworks` in `network.ts`. */
+export type Iface = string & { readonly Iface: unique symbol }
 
 const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/
 
@@ -32,7 +34,7 @@ export type NetworkKind = "lan" | "tailnet"
 
 /** One local IPv4 attachment. A dual-band or mesh setup with separate SSIDs shows up as several. */
 export interface Network {
-  readonly iface: string
+  readonly iface: Iface
   readonly kind: NetworkKind
   readonly address: Ipv4
   readonly prefix: number
@@ -70,7 +72,8 @@ export type Printer =
 export type Observation =
   | { readonly _tag: "Mdns"; readonly ip: Ipv4; readonly hostname?: string; readonly services: ReadonlyArray<string> }
   | { readonly _tag: "Ssdp"; readonly ip: Ipv4; readonly usn?: string; readonly server?: string; readonly location?: string }
-  | { readonly _tag: "Arp"; readonly ip: Ipv4; readonly mac: Mac; readonly iface?: string }
+  /** Made only by `arpObservations` in `sources/arp.ts`, which keeps entries learned on a selected interface. */
+  | { readonly _tag: "Arp"; readonly ip: Ipv4; readonly mac: Mac; readonly iface: Iface }
   | { readonly _tag: "Tcp"; readonly ip: Ipv4; readonly port: number }
   /** A liveness check to a known open port got an answer: a connection or a refusal. */
   | { readonly _tag: "Alive"; readonly ip: Ipv4 }
