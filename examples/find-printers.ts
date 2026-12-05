@@ -17,19 +17,25 @@ const { devices, elapsedMs } = await discoverDevices({
 
 const printers = devices.filter((d): d is Device & { printer: Printer } => d.printer !== undefined)
 
-const describe = (p: Printer): string =>
-  p.kind === "bambu"
-    ? [p.mode && `${p.mode} mode`, p.bound !== undefined && (p.bound ? "bound" : "unbound"), p.signalDbm !== undefined && `${p.signalDbm} dBm`]
-      .filter(Boolean).join(", ")
-    : [p.state && `klippy ${p.state}`, p.klipperVersion && `klipper ${p.klipperVersion}`].filter(Boolean).join(", ")
+const describe = (p: Printer): string => {
+  switch (p.kind) {
+    case "bambu":
+      return [p.mode && `${p.mode} mode`, p.bound !== undefined && (p.bound ? "bound" : "unbound"), p.signalDbm !== undefined && `${p.signalDbm} dBm`]
+        .filter(Boolean).join(", ")
+    case "klipper":
+      return [p.state && `klippy ${p.state}`, p.klipperVersion && `klipper ${p.klipperVersion}`].filter(Boolean).join(", ")
+    case "octoprint":
+      return p.port === undefined ? "" : `web :${p.port}${p.path ?? "/"}`
+  }
+}
 
 const row = (d: Device & { printer: Printer }) => {
   const p = d.printer
-  const make = p.kind === "bambu" ? "Bambu Lab" : p.manufacturer ?? "Klipper"
+  const make = p.kind === "bambu" ? "Bambu Lab" : p.kind === "klipper" ? p.manufacturer ?? "Klipper" : p.manufacturer ?? "OctoPrint"
   return [
     d.ips.find((ip) => !ip.startsWith("100.")) ?? d.ips[0] ?? "",
     `${make} ${p.model ?? (p.kind === "bambu" ? p.modelCode ?? "" : "")}`.trim(),
-    p.name ?? (p.kind === "klipper" ? p.hostname : undefined) ?? "",
+    p.name ?? (p.kind === "bambu" ? undefined : p.hostname) ?? "",
     p.serial ?? "",
     p.firmware ?? "",
     describe(p)
