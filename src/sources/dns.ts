@@ -5,6 +5,8 @@ export type DnsRecord =
   | { readonly type: "A"; readonly name: string; readonly ttl: number; readonly address: string }
   | { readonly type: "PTR"; readonly name: string; readonly ttl: number; readonly target: string }
   | { readonly type: "SRV"; readonly name: string; readonly ttl: number; readonly target: string; readonly port: number }
+  /** Each character-string of the record, decoded as UTF-8; DNS-SD puts one `key=value` in each. */
+  | { readonly type: "TXT"; readonly name: string; readonly ttl: number; readonly entries: ReadonlyArray<string> }
 
 export interface DnsQuestion {
   readonly name: string
@@ -49,6 +51,18 @@ const readName = (buf: Buffer, start: number): [string, number] => {
   throw new RangeError("compression loop")
 }
 
+/** Reads the length-prefixed character-strings of a TXT record's rdata. Empty strings are dropped. */
+const readStrings = (buf: Buffer, start: number, end: number): ReadonlyArray<string> => {
+  const out: Array<string> = []
+  for (let offset = start; offset < end;) {
+    const len = buf[offset]!
+    if (offset + 1 + len > end) throw new RangeError("TXT string runs past record")
+    if (len > 0) out.push(buf.toString("utf8", offset + 1, offset + 1 + len))
+    offset += 1 + len
+  }
+  return out
+}
+
 export interface DnsMessage {
   readonly isResponse: boolean
   readonly questions: ReadonlyArray<DnsQuestion>
@@ -85,6 +99,9 @@ export const decodeMessage = (buf: Buffer): DnsMessage => {
         break
       case RecordType.SRV:
         records.push({ type: "SRV", name, ttl, port: buf.readUInt16BE(rdata + 4), target: readName(buf, rdata + 6)[0] })
+        break
+      case RecordType.TXT:
+        records.push({ type: "TXT", name, ttl, entries: readStrings(buf, rdata, rdata + rdlength) })
         break
     }
     offset = rdata + rdlength

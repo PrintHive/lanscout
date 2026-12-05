@@ -66,6 +66,24 @@ export type Printer =
     readonly state?: string
     readonly klipperVersion?: string
   }
+  | {
+    readonly kind: "octoprint"
+    /** Set only when OctoPrint is told the hardware it runs on; the stock `OctoPrint` is dropped. */
+    readonly manufacturer?: string
+    readonly model?: string
+    /** The instance name set in OctoPrint's appearance settings. */
+    readonly name?: string
+    /** OctoPrint's mDNS record carries no serial; declared so `printer.serial` reads on any kind. */
+    readonly serial?: undefined
+    /** OctoPrint's version. */
+    readonly firmware?: string
+    readonly hostname?: string
+    /** The web interface's port and path prefix, so `http://<ip>:<port><path>` opens it. */
+    readonly port?: number
+    readonly path?: string
+    /** Stable per install, and also the UPnP UUID OctoPrint announces over SSDP. */
+    readonly uuid?: string
+  }
 
 export type Observation =
   | { readonly _tag: "Mdns"; readonly ip: Ipv4; readonly hostname?: string; readonly services: ReadonlyArray<string> }
@@ -74,7 +92,7 @@ export type Observation =
   | { readonly _tag: "Tcp"; readonly ip: Ipv4; readonly port: number }
   /** A liveness check to a known open port got an answer: a connection or a refusal. */
   | { readonly _tag: "Alive"; readonly ip: Ipv4 }
-  | { readonly _tag: "Printer"; readonly ip: Ipv4; readonly via: "ssdp" | "printer"; readonly printer: Printer }
+  | { readonly _tag: "Printer"; readonly ip: Ipv4; readonly via: "mdns" | "ssdp" | "printer"; readonly printer: Printer }
   | {
     readonly _tag: "Tailscale"
     readonly nodeId: string
