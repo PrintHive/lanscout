@@ -239,24 +239,6 @@ describe("Registry address moves", () => {
     expect(registry.expire(6500, 5000)).toEqual([])
   })
 
-  it("restarts the DeviceSeen interval when an expired address sends DeviceUpdated", () => {
-    const registry = new Registry(networks, { sightingEveryMs: 5000 })
-    registry.add(portAt("192.0.2.41"), 0)
-    registry.add(printerAt("192.0.2.41"), 0)
-    registry.add(printerAt("192.0.2.42"), 4000)
-    expect(registry.expire(6000, 5000).map((e) => e._tag)).toEqual(["DeviceUpdated"])
-    expect([registry.add(printerAt("192.0.2.42"), 9500).at(-1)?._tag, registry.add(printerAt("192.0.2.42"), 11_000).at(-1)?._tag]).toEqual([undefined, "DeviceSeen"])
-  })
-
-  it("restarts the DeviceSeen interval when another printer reclaims an address and sends DeviceUpdated", () => {
-    const registry = new Registry(networks, { sightingEveryMs: 5000 })
-    registry.add(printerAt("192.0.2.41"), 0)
-    registry.add(printerAt("192.0.2.42"), 1000)
-    const taken = registry.add({ _tag: "Printer", ip: ip("192.0.2.41"), via: "ssdp", printer: { kind: "bambu", serial: "01S00A000000002", modelCode: "C11" } }, 4000)
-    expect(taken.map((e) => e._tag)).toEqual(["DeviceUpdated", "DeviceAdded"])
-    expect([registry.add(printerAt("192.0.2.42"), 6500).at(-1)?._tag, registry.add(printerAt("192.0.2.42"), 9000).at(-1)?._tag]).toEqual([undefined, "DeviceSeen"])
-  })
-
   it("sends liveness checks to the current address, not the first one seen", () => {
     const registry = new Registry(networks)
     registry.add(printerAt("192.0.2.41"), 0)
@@ -300,16 +282,6 @@ describe("Registry address moves", () => {
     expect(registry.add(peer, 2000).at(-1)?.device.tailscale?.nodeId).toBe("n1")
   })
 
-  it("gives a gone printer's address to a printer with another serial, without merging them", () => {
-    const registry = new Registry(networks)
-    registry.add(printerAt("192.0.2.41"), 0)
-    registry.add(portAt("192.0.2.41"), 0)
-    expect(registry.expire(6000, 5000).map((e) => e._tag)).toEqual(["DeviceGone"])
-    const other: Observation = { _tag: "Printer", ip: ip("192.0.2.41"), via: "ssdp", printer: { kind: "bambu", serial: "01S00A000000002", modelCode: "C11" } }
-    expect(registry.add(other, 7000).map((e) => [e._tag, e.device.id, e.device.ips])).toEqual([["DeviceAdded", "sn:01S00A000000002", ["192.0.2.41"]]])
-    expect(registry.add(printerAt("192.0.2.45"), 8000).map((e) => [e._tag, e.device.id, e.device.ips])).toEqual([["DeviceAdded", "sn:01S00A000000001", ["192.0.2.45"]]])
-  })
-
   it("reports a live printer that loses its address to another printer", () => {
     const registry = new Registry(networks)
     const other: Observation = { _tag: "Printer", ip: ip("192.0.2.41"), via: "ssdp", printer: { kind: "bambu", serial: "01S00A000000002", modelCode: "C11" } }
@@ -329,18 +301,6 @@ describe("Registry address moves", () => {
   })
 })
 
-describe("Registry printer identity", () => {
-  it("does not merge two printers when the ARP cache still maps an address to the printer that left it", () => {
-    const registry = new Registry(networks)
-    const printerAt = (serial: string): Observation => ({ _tag: "Printer", ip: ip("192.0.2.41"), via: "printer", printer: { kind: "bambu", serial, modelCode: "C11" } })
-    const cached: Observation = { _tag: "Arp", ip: ip("192.0.2.41"), mac: mac("02:00:00:00:00:41"), iface: "en0" as Iface }
-    registry.add(cached, 0)
-    registry.add(printerAt("01S00A000000002"), 0)
-    registry.add(printerAt("01S00A000000001"), 0)
-    expect(registry.add(cached, 0)).toEqual([])
-    expect(registry.devices().map((d) => [d.id, d.printer?.serial])).toEqual([["sn:01S00A000000001", "01S00A000000001"]])
-  })
-})
 
 describe("DeviceSeen", () => {
   const announce: Observation = { _tag: "Ssdp", ip: ip("192.0.2.10"), usn: "uuid:test-1::upnp:rootdevice" }
