@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Regenerates src/printers/bambu-models.ts from Bambu Studio's printer profiles.
-// Usage: node scripts/sync-bambu-models.mjs [git-ref]   (default: the latest commit on master)
 import { writeFile } from "node:fs/promises"
 
 const repo = "bambulab/BambuStudio"

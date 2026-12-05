@@ -25,10 +25,6 @@ const connect = (ip: Ipv4, port: number, timeoutMs: number) =>
     }, { once: true })
   })
 
-/**
- * Off-link targets: explicit subnets and, when enabled, subnet routes advertised by online
- * tailnet peers. Packets to them go through a gateway, so sweeping them blind costs no ARP.
- */
 export const routedTargets = (cfg: Config, tailnet: ReadonlyArray<Observation>): ReadonlyArray<Ipv4> => {
   const targets = new Set<Ipv4>()
   for (const s of cfg.subnets) for (const ip of hostsOf(s.base, s.prefix, cfg.maxHostsPerSubnet)) targets.add(ip)
@@ -44,7 +40,6 @@ export const routedTargets = (cfg: Config, tailnet: ReadonlyArray<Observation>):
   return [...targets]
 }
 
-/** Probes every configured port on each target as it arrives. Targets must be unique. */
 export const tcp = (cfg: Config, targets: Stream.Stream<Ipv4>): Stream.Stream<Observation> =>
   targets.pipe(
     Stream.flatMap((ip) => Stream.fromIterable(cfg.ports.map((port) => [ip, port] as const))),
@@ -58,7 +53,6 @@ export const tcp = (cfg: Config, targets: Stream.Stream<Ipv4>): Stream.Stream<Ob
 /** Outlasts one lost-SYN retransmit, which the kernel sends after 1 s. */
 const CHECK_TIMEOUT_MS = 2500
 
-/** Answers liveness checks. A refusal proves the host is up as well as a connection does. */
 export const liveness = (checks: Stream.Stream<Check>): Stream.Stream<Observation> =>
   checks.pipe(
     Stream.mapEffect(

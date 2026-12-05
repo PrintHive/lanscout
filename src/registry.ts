@@ -6,7 +6,6 @@ type Key = `${"ts" | "sn" | "mac" | "usn" | "host" | "ip"}:${string}`
 
 const keyRank: Record<string, number> = { ts: 0, sn: 1, mac: 2, usn: 3, host: 4, ip: 5 }
 
-/** When an address was first and last seen at all, and first and last heard from the device itself (any source but ARP). */
 interface Address {
   firstSeenMs: number
   seenMs: number
@@ -32,29 +31,22 @@ interface Draft {
   /** Last answer from the device itself. ARP doesn't count: a cache entry outlives the device by minutes. */
   lastHeardMs: number
   lastCheckMs: number
-  /** The id last reported in an event; undefined until the first event. Written only by `Registry.#report`. */
   reportedId?: string | undefined
-  /** Fields last reported, minus timestamps, so a re-sighting that changes nothing stays quiet. Written only by `#report`. */
   reportedFields?: string | undefined
-  /** When this device's last event was sent, to throttle `DeviceSeen`. Written only by `#report`. */
   reportedSeenMs: number
-  /** Whether the last event was `DeviceGone`. Written only by `#report`. */
   gone: boolean
 }
 
 export type DeviceEvent = Exclude<ScanEvent, SourceFailed>
 
-/** A TCP liveness check to send: one known open port of a device that has gone quiet. */
 export interface Check {
   readonly ip: Ipv4
   readonly port: number
 }
 
-/** `foo.local.`, `Foo`, and `foo.tail1234.ts.net` all name the same machine `foo`. */
 export const normalizeHost = (name: string): string =>
   name.toLowerCase().replace(/\.$/, "").replace(/\.local$/, "").split(".")[0]!
 
-/** Names many unrelated devices answer with; linking on them would merge strangers. */
 const genericHosts = new Set(["localhost", "android", "espressif", "esp32", "raspberrypi", "unknown"])
 
 const hostKey = (name: string): ReadonlyArray<Key> => {
@@ -67,7 +59,6 @@ const usnUuid = (usn: string): string | undefined => /uuid:([0-9a-f-]+)/i.exec(u
 interface Handler<T extends Observation["_tag"]> {
   readonly source: Source | ((o: Extract<Observation, { _tag: T }>) => Source)
   readonly keys: (o: Extract<Observation, { _tag: T }>) => ReadonlyArray<Key>
-  /** Addresses this observation shows the device at. */
   readonly ips: (o: Extract<Observation, { _tag: T }>) => ReadonlyArray<Ipv4>
   readonly apply: (d: Draft, o: Extract<Observation, { _tag: T }>) => void
 }
@@ -142,7 +133,6 @@ const handlers: { readonly [T in Observation["_tag"]]: Handler<T> } = {
   }
 }
 
-/** Later reports fill gaps; a field once known is overwritten only by a newer defined value. */
 const mergePrinter = (prev: Printer | undefined, next: Printer): Printer => {
   if (!prev || prev.kind !== next.kind) return next
   const defined = Object.fromEntries(Object.entries(next).filter(([, v]) => v !== undefined))
@@ -201,16 +191,8 @@ const latest = (a: number | undefined, b: number | undefined) => (a === undefine
 
 const earliest = (a: number | undefined, b: number | undefined) => (a === undefined ? b : b === undefined ? a : Math.min(a, b))
 
-/** How recent an address is. With an open port the device can answer for itself, so ARP sightings don't count. */
 const freshness = (d: Draft, a: Address) => (d.openPorts.size > 0 ? (a.heardMs ?? -Infinity) : a.seenMs)
 
-/**
- * The address the device is at now: of the addresses heard from the device itself, the one first heard most recently.
- * After a DHCP move the new address is the newest, so it wins at once, while the ARP cache keeps re-sighting the old
- * one. A device that stays at two addresses keeps the same current one instead of flipping between them on every
- * sighting. A LAN address always wins over a tailnet one, so a Tailscale peer on the LAN reports its LAN address.
- * A device heard nowhere falls back to the address first seen most recently.
- */
 const current = (d: Draft): Ipv4 => {
   const heard = [...d.addresses].filter(([, a]) => a.firstHeardMs !== undefined)
   const pool = heard.length > 0 ? heard : [...d.addresses]
@@ -242,20 +224,12 @@ const snapshot = (d: Draft): Device => {
   }
 }
 
-/**
- * Union-find over identifiers. Observations sharing any key (an IP, a MAC, an mDNS host,
- * an SSDP UUID, a Tailscale node) collapse into one device, so a machine seen on two bands,
- * two mesh subnets, and the tailnet resolves to a single record. Owned by one fiber per scan.
- * Records are never deleted: a device that goes quiet is marked gone and comes back on its next
- * sighting, so union-find links never need undoing.
- */
 export class Registry {
   readonly #parent = new Map<Key, Key>()
   readonly #drafts = new Map<Key, Draft>()
   readonly #networks: ReadonlyArray<Network>
   readonly #sightingEveryMs: number | undefined
 
-  /** With `sightingEveryMs`, a sighting that changes nothing returns `DeviceSeen`, at most once per that interval per device. */
   constructor(networks: ReadonlyArray<Network>, options: { readonly sightingEveryMs?: number | undefined } = {}) {
     this.#networks = networks
     this.#sightingEveryMs = options.sightingEveryMs
@@ -273,12 +247,6 @@ export class Registry {
     return root
   }
 
-  /**
-   * Records an observation and returns the events it causes, in the order a consumer must apply them. A device that
-   * lost an address to this sighting comes first, so the address is freed before it is taken. The sighted device's own
-   * event comes last. When nothing but `lastSeenMs` changed, that is `DeviceSeen` if `sightingEveryMs` has passed since
-   * the device's last event, and nothing otherwise.
-   */
   add(o: Observation, now: number): ReadonlyArray<DeviceEvent> {
     const handler = handlers[o._tag] as Handler<typeof o._tag>
     const keys = handler.keys(o as never)
@@ -306,7 +274,6 @@ export class Registry {
       }
     }
     if (root === undefined) {
-      // A device needs an address. A Tailscale peer with none yet only enriches a device already found elsewhere.
       if (handler.ips(o as never).length === 0) return undefined
       root = keys[0]!
       this.#drafts.set(root, emptyDraft(now))
@@ -317,9 +284,9 @@ export class Registry {
       draft.keys.add(key)
     }
     handler.apply(draft, o as never)
+    const heard = o._tag !== "Arp"
     for (const ip of handler.ips(o as never)) {
       const a = draft.addresses.get(ip)
-      const heard = o._tag !== "Arp"
       draft.addresses.set(ip, {
         firstSeenMs: a?.firstSeenMs ?? now,
         seenMs: now,
@@ -334,7 +301,7 @@ export class Registry {
     }
     if (o._tag === "Arp" && o.iface) draft.networks.add(o.iface)
     draft.lastSeenMs = now
-    if (o._tag !== "Arp") draft.lastHeardMs = now
+    if (heard) draft.lastHeardMs = now
     const device = snapshot(draft)
     const wasLive = (draft.reportedId !== undefined && !draft.gone) || absorbedLive
     if (!wasLive) return this.#report(draft, "DeviceAdded", device, now)
@@ -345,11 +312,6 @@ export class Registry {
     return this.#report(draft, "DeviceSeen", device, now)
   }
 
-  /**
-   * Makes every event the registry sends, and records it as the device's last report: its id, its fields, when it was
-   * sent, and whether it said the device is gone. Later events compare against that record, so an event made anywhere
-   * else would leave it stale. `formerIds` gains the device's last reported id when the id changed.
-   */
   #report(draft: Draft, tag: DeviceEvent["_tag"], device: Device, now: number, formerIds: ReadonlyArray<string> = []): DeviceEvent {
     const renamed = draft.reportedId !== undefined && draft.reportedId !== device.id && !formerIds.includes(draft.reportedId)
     const former = renamed ? [...formerIds, draft.reportedId!] : formerIds
@@ -360,11 +322,6 @@ export class Registry {
     return tag === "DeviceUpdated" ? { _tag: tag, device, formerIds: former } : { _tag: tag, device }
   }
 
-  /**
-   * Marks as gone every live device quiet since `now - staleAfterMs`, and drops addresses a live device has not been
-   * at since then, as after a DHCP move. A device with a known open port can answer a liveness check, so only its own
-   * answers count, not ARP.
-   */
   expire(now: number, staleAfterMs: number): ReadonlyArray<DeviceEvent> {
     const events: Array<DeviceEvent> = []
     for (const draft of this.#drafts.values()) {
@@ -385,12 +342,6 @@ export class Registry {
     return events
   }
 
-  /**
-   * A printer sighted at an address held by a record with a different serial has taken that address over, as when
-   * DHCP hands a departed printer's lease to another. The old record loses the address, so the two never merge.
-   * Returns the events for live records that lost an address: `DeviceGone`, with the address, for one left with none,
-   * and `DeviceUpdated` otherwise. Two live printers claiming one address is an address conflict, and the newer claim wins.
-   */
   #reclaimAddresses(keys: ReadonlyArray<Key>, now: number): ReadonlyArray<DeviceEvent> {
     const serial = keys.find((k) => k.startsWith("sn:"))
     if (serial === undefined) return []
@@ -401,7 +352,6 @@ export class Registry {
       if (![...holder.keys].some((k) => k.startsWith("sn:") && k !== serial)) continue
       const wasLive = holder.reportedId !== undefined && !holder.gone
       if (wasLive && holder.addresses.size === 1) events.push(this.#report(holder, "DeviceGone", snapshot(holder), now))
-      // SAFETY: an `ip:` key's suffix is the address it was made from.
       holder.addresses.delete(key.slice(3) as Ipv4)
       this.#unlink(holder, key)
       if (wasLive && holder.addresses.size > 0) events.push(this.#report(holder, "DeviceUpdated", snapshot(holder), now))
@@ -409,12 +359,6 @@ export class Registry {
     return events
   }
 
-  /**
-   * Printer serials among the observation's own keys and the records its keys already belong to. More than one means
-   * the observation would merge two printers, as when the ARP cache still maps an address to the MAC of the printer
-   * that held it before a DHCP move. A serial is proof of identity and a cached link is not, so such an observation
-   * is dropped.
-   */
   #serialsLinkedBy(keys: ReadonlyArray<Key>): ReadonlySet<Key> {
     const serials = new Set(keys.filter((k) => k.startsWith("sn:")))
     for (const key of keys) {
@@ -424,11 +368,6 @@ export class Registry {
     return serials
   }
 
-  /**
-   * Removes a key from a device, so a later sighting of it starts fresh. After a DHCP move the old address can go to
-   * another device, which would otherwise merge into this one through `ip:<old>`. Every remaining key is pointed
-   * straight at the root, re-rooting the device when the removed key was its root.
-   */
   #unlink(draft: Draft, key: Key): void {
     if (!draft.keys.has(key) || draft.keys.size === 1) return
     const oldRoot = this.#find(key)
@@ -442,7 +381,6 @@ export class Registry {
     for (const k of draft.keys) this.#parent.set(k, root)
   }
 
-  /** Liveness checks for live devices with an open port, unheard and unchecked for `afterMs`. */
   due(now: number, afterMs: number): ReadonlyArray<Check> {
     const checks: Array<Check> = []
     for (const draft of this.#drafts.values()) {
@@ -456,7 +394,6 @@ export class Registry {
     return checks
   }
 
-  /** Devices present now, in address order. */
   devices(): ReadonlyArray<Device> {
     return [...this.#drafts.values()]
       .filter((d) => !d.gone)

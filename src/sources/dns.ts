@@ -55,7 +55,6 @@ export interface DnsMessage {
   readonly records: ReadonlyArray<DnsRecord>
 }
 
-/** Decodes answers, authority, and additional sections. Unknown record types are skipped. */
 export const decodeMessage = (buf: Buffer): DnsMessage => {
   if (buf.length < 12) throw new RangeError("short DNS header")
   const isResponse = (buf[2]! & 0x80) !== 0

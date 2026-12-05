@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-/**
- * Proves the registry model check can fail. Each mutant puts one real past bug back into a copy of `src/`, runs
- * `test/registry.model.test.ts` against the copy, and requires the check to fail with the expected counterexample.
- * Exits non-zero if any mutant survives or no longer applies to the current code.
- *
- *   node scripts/registry-model-mutants.mjs
- */
 import { execFileSync } from "node:child_process"
 import * as fs from "node:fs"
 import * as os from "node:os"
@@ -13,7 +6,6 @@ import * as path from "node:path"
 
 const repo = path.resolve(import.meta.dirname, "..")
 
-/** `find` must occur exactly once in `file`; the mutant replaces it with `replace`. */
 const mutants = [
   {
     bug: "4b0981e: a Tailscale peer with no address created a device with no address, and snapshot() threw",
