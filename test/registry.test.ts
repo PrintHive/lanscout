@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { Device, Ipv4, Mac, Network, Observation } from "../src/domain.ts"
 import { ConfigError, resolveConfig } from "../src/config.ts"
-import { record } from "../src/discover.ts"
 import { Registry } from "../src/registry.ts"
-import type { DeviceEvent } from "../src/registry.ts"
 
 const ip = (s: string) => s as Ipv4
 const mac = (s: string) => s as Mac
@@ -113,19 +111,19 @@ describe("Registry events", () => {
 
   it("reports a first sighting as added and stays quiet on a re-sighting that changes nothing", () => {
     const registry = new Registry(networks)
-    expect(registry.add(arp40, 1000)?._tag).toBe("DeviceAdded")
-    expect(registry.add(arp40, 5000)).toBeUndefined()
+    expect(registry.add(arp40, 1000).at(-1)?._tag).toBe("DeviceAdded")
+    expect(registry.add(arp40, 5000)).toEqual([])
     expect(registry.devices()[0]?.lastSeenMs).toBe(5000)
   })
 
   it("names the id a device had before an identifier upgraded it", () => {
     const registry = new Registry(networks)
     registry.add({ _tag: "Tcp", ip: ip("192.168.0.40"), port: 631 }, 1000)
-    expect(registry.add(arp40, 1001)).toMatchObject({
+    expect(registry.add(arp40, 1001)).toMatchObject([{
       _tag: "DeviceUpdated",
       device: { id: "mac:02:00:00:00:00:40" },
       formerIds: ["ip:192.168.0.40"]
-    })
+    }])
   })
 
   it("reports a device gone once it is stale, drops it from devices, and adds it again when it returns", () => {
@@ -135,7 +133,7 @@ describe("Registry events", () => {
     expect(registry.expire(6000, 5000).map((e) => [e._tag, e.device.id])).toEqual([["DeviceGone", "mac:02:00:00:00:00:40"]])
     expect(registry.expire(7000, 5000)).toEqual([])
     expect(registry.devices()).toEqual([])
-    expect(registry.add(arp40, 8000)?._tag).toBe("DeviceAdded")
+    expect(registry.add(arp40, 8000).at(-1)?._tag).toBe("DeviceAdded")
     expect(registry.devices()).toHaveLength(1)
   })
 
@@ -152,10 +150,10 @@ describe("Registry events", () => {
       arp40
     ]
     observations.forEach((o, i) => {
-      const e = registry.add(o, 1000 + i)
-      if (!e) return
-      if (e._tag === "DeviceUpdated") for (const id of e.formerIds) present.delete(id)
-      present.set(e.device.id, e.device)
+      for (const e of registry.add(o, 1000 + i)) {
+        if (e._tag === "DeviceUpdated") for (const id of e.formerIds) present.delete(id)
+        present.set(e.device.id, e.device)
+      }
     })
     expect([...present.values()].sort((a, b) => a.id.localeCompare(b.id))).toEqual(
       [...registry.devices()].sort((a, b) => a.id.localeCompare(b.id))
@@ -186,7 +184,7 @@ describe("Registry liveness", () => {
   it("keeps a device present, without an event, when it answers a liveness check", () => {
     const registry = new Registry(networks)
     registry.add(port, 0)
-    expect(registry.add({ _tag: "Alive", ip: ip("192.168.0.30") }, 9000)).toBeUndefined()
+    expect(registry.add({ _tag: "Alive", ip: ip("192.168.0.30") }, 9000)).toEqual([])
     expect(registry.expire(10_000, 5000)).toEqual([])
   })
 
@@ -216,9 +214,9 @@ describe("Registry address moves", () => {
   it("reports the new address as current as soon as a printer is heard there", () => {
     const registry = new Registry(networks)
     registry.add(printerAt("192.0.2.41"), 1000)
-    const update = registry.add(printerAt("192.0.2.42"), 2000)
-    expect(update?._tag === "DeviceUpdated" && update.device.ip).toBe("192.0.2.42")
-    expect(update?.device.ips).toEqual(["192.0.2.41", "192.0.2.42"])
+    expect(registry.add(printerAt("192.0.2.42"), 2000).map((e) => [e._tag, e.device.ip, e.device.ips])).toEqual([
+      ["DeviceUpdated", "192.0.2.42", ["192.0.2.41", "192.0.2.42"]]
+    ])
   })
 
   it("keeps the new address current while the ARP cache still lists the old one", () => {
@@ -247,16 +245,16 @@ describe("Registry address moves", () => {
     registry.add(printerAt("192.0.2.41"), 0)
     registry.add(printerAt("192.0.2.42"), 4000)
     expect(registry.expire(6000, 5000).map((e) => e._tag)).toEqual(["DeviceUpdated"])
-    expect([registry.add(printerAt("192.0.2.42"), 9500)?._tag, registry.add(printerAt("192.0.2.42"), 11_000)?._tag]).toEqual([undefined, "DeviceSeen"])
+    expect([registry.add(printerAt("192.0.2.42"), 9500).at(-1)?._tag, registry.add(printerAt("192.0.2.42"), 11_000).at(-1)?._tag]).toEqual([undefined, "DeviceSeen"])
   })
 
   it("restarts the DeviceSeen interval when another printer reclaims an address and sends DeviceUpdated", () => {
     const registry = new Registry(networks, { sightingEveryMs: 5000 })
     registry.add(printerAt("192.0.2.41"), 0)
     registry.add(printerAt("192.0.2.42"), 1000)
-    registry.add({ _tag: "Printer", ip: ip("192.0.2.41"), via: "ssdp", printer: { kind: "bambu", serial: "01S00A000000002", modelCode: "C11" } }, 4000)
-    expect(registry.takeReclaimed().map((e) => e._tag)).toEqual(["DeviceUpdated"])
-    expect([registry.add(printerAt("192.0.2.42"), 6500)?._tag, registry.add(printerAt("192.0.2.42"), 9000)?._tag]).toEqual([undefined, "DeviceSeen"])
+    const taken = registry.add({ _tag: "Printer", ip: ip("192.0.2.41"), via: "ssdp", printer: { kind: "bambu", serial: "01S00A000000002", modelCode: "C11" } }, 4000)
+    expect(taken.map((e) => e._tag)).toEqual(["DeviceUpdated", "DeviceAdded"])
+    expect([registry.add(printerAt("192.0.2.42"), 6500).at(-1)?._tag, registry.add(printerAt("192.0.2.42"), 9000).at(-1)?._tag]).toEqual([undefined, "DeviceSeen"])
   })
 
   it("sends liveness checks to the current address, not the first one seen", () => {
@@ -274,12 +272,12 @@ describe("Registry address moves", () => {
     registry.add(printerAt("192.0.2.42"), 4000)
     registry.expire(6000, 5000)
     const other: Observation = { _tag: "Printer", ip: ip("192.0.2.41"), via: "ssdp", printer: { kind: "bambu", serial: "01S00A000000002", modelCode: "C11" } }
-    expect(registry.add(other, 6100)?._tag).toBe("DeviceAdded")
+    expect(registry.add(other, 6100).at(-1)?._tag).toBe("DeviceAdded")
     expect(registry.devices().map((d) => [d.ip, d.printer?.serial])).toEqual([
       ["192.0.2.41", "01S00A000000002"],
       ["192.0.2.42", "01S00A000000001"]
     ])
-    expect(registry.add(printerAt("192.0.2.42"), 6200)).toBeUndefined()
+    expect(registry.add(printerAt("192.0.2.42"), 6200)).toEqual([])
   })
 
   it("keeps one current address for a device heard at two, and prefers the LAN address over the tailnet", () => {
@@ -288,18 +286,18 @@ describe("Registry address moves", () => {
     const tailnet: Observation = { _tag: "Mdns", ip: ip("100.64.0.43"), hostname: "studio.local", services: [] }
     registry.add(lan, 0)
     registry.add(tailnet, 1000)
-    expect(registry.add(lan, 2000)).toBeUndefined()
-    expect(registry.add(tailnet, 3000)).toBeUndefined()
+    expect(registry.add(lan, 2000)).toEqual([])
+    expect(registry.add(tailnet, 3000)).toEqual([])
     expect(registry.devices().map((d) => d.ip)).toEqual(["192.0.2.43"])
   })
 
   it("ignores a Tailscale peer with no address until another source finds the device", () => {
     const registry = new Registry(networks)
     const peer: Observation = { _tag: "Tailscale", nodeId: "n1", hostname: "studio", dnsName: "studio.example.ts.net", os: "macOS", online: false, tailnetIps: [], routes: [] }
-    expect(registry.add(peer, 0)).toBeUndefined()
+    expect(registry.add(peer, 0)).toEqual([])
     expect(registry.devices()).toEqual([])
     registry.add({ _tag: "Mdns", ip: ip("192.0.2.44"), hostname: "studio.local", services: [] }, 1000)
-    expect(registry.add(peer, 2000)?.device.tailscale?.nodeId).toBe("n1")
+    expect(registry.add(peer, 2000).at(-1)?.device.tailscale?.nodeId).toBe("n1")
   })
 
   it("gives a gone printer's address to a printer with another serial, without merging them", () => {
@@ -308,10 +306,8 @@ describe("Registry address moves", () => {
     registry.add(portAt("192.0.2.41"), 0)
     expect(registry.expire(6000, 5000).map((e) => e._tag)).toEqual(["DeviceGone"])
     const other: Observation = { _tag: "Printer", ip: ip("192.0.2.41"), via: "ssdp", printer: { kind: "bambu", serial: "01S00A000000002", modelCode: "C11" } }
-    const added = registry.add(other, 7000)
-    expect(added && [added._tag, added.device.id, added.device.ips]).toEqual(["DeviceAdded", "sn:01S00A000000002", ["192.0.2.41"]])
-    const back = registry.add(printerAt("192.0.2.45"), 8000)
-    expect(back && [back._tag, back.device.id, back.device.ips]).toEqual(["DeviceAdded", "sn:01S00A000000001", ["192.0.2.45"]])
+    expect(registry.add(other, 7000).map((e) => [e._tag, e.device.id, e.device.ips])).toEqual([["DeviceAdded", "sn:01S00A000000002", ["192.0.2.41"]]])
+    expect(registry.add(printerAt("192.0.2.45"), 8000).map((e) => [e._tag, e.device.id, e.device.ips])).toEqual([["DeviceAdded", "sn:01S00A000000001", ["192.0.2.45"]]])
   })
 
   it("reports a live printer that loses its address to another printer", () => {
@@ -319,14 +315,17 @@ describe("Registry address moves", () => {
     const other: Observation = { _tag: "Printer", ip: ip("192.0.2.41"), via: "ssdp", printer: { kind: "bambu", serial: "01S00A000000002", modelCode: "C11" } }
     registry.add(printerAt("192.0.2.41"), 0)
     registry.add(printerAt("192.0.2.46"), 100)
-    registry.add(other, 200)
-    expect(registry.takeReclaimed().map((e) => [e._tag, e.device.id, e.device.ips])).toEqual([["DeviceUpdated", "sn:01S00A000000001", ["192.0.2.46"]]])
+    expect(registry.add(other, 200).map((e) => [e._tag, e.device.id, e.device.ips])).toEqual([
+      ["DeviceUpdated", "sn:01S00A000000001", ["192.0.2.46"]],
+      ["DeviceAdded", "sn:01S00A000000002", ["192.0.2.41"]]
+    ])
     const solo = new Registry(networks)
     solo.add(printerAt("192.0.2.41"), 0)
-    solo.add(other, 200)
-    expect(solo.takeReclaimed().map((e) => [e._tag, e.device.id])).toEqual([["DeviceGone", "sn:01S00A000000001"]])
+    expect(solo.add(other, 200).map((e) => [e._tag, e.device.id, e.device.ips])).toEqual([
+      ["DeviceGone", "sn:01S00A000000001", ["192.0.2.41"]],
+      ["DeviceAdded", "sn:01S00A000000002", ["192.0.2.41"]]
+    ])
     expect(solo.devices().map((d) => d.id)).toEqual(["sn:01S00A000000002"])
-    expect(solo.takeReclaimed()).toEqual([])
   })
 })
 
@@ -338,31 +337,8 @@ describe("Registry printer identity", () => {
     registry.add(cached, 0)
     registry.add(printerAt("01S00A000000002"), 0)
     registry.add(printerAt("01S00A000000001"), 0)
-    expect(registry.add(cached, 0)).toBeUndefined()
+    expect(registry.add(cached, 0)).toEqual([])
     expect(registry.devices().map((d) => [d.id, d.printer?.serial])).toEqual([["sn:01S00A000000001", "01S00A000000001"]])
-  })
-})
-
-describe("record", () => {
-  it("reports a device that loses its address before the device that takes it", () => {
-    const sighting = (serial: string, address: string): Observation => ({
-      _tag: "Printer",
-      ip: ip(address),
-      via: "ssdp",
-      printer: { kind: "bambu", serial, modelCode: "C11" }
-    })
-    const registry = new Registry(networks)
-    const events: Array<[string, string, ReadonlyArray<string>]> = []
-    const onEvent = (e: DeviceEvent) => void events.push([e._tag, e.device.id, e.device.ips])
-
-    record(registry, sighting("01S00A000000001", "192.0.2.41"), 0, onEvent)
-    record(registry, sighting("01S00A000000001", "192.0.2.46"), 100, onEvent)
-    events.length = 0
-    record(registry, sighting("01S00A000000002", "192.0.2.41"), 200, onEvent)
-    expect(events).toEqual([
-      ["DeviceUpdated", "sn:01S00A000000001", ["192.0.2.46"]],
-      ["DeviceAdded", "sn:01S00A000000002", ["192.0.2.41"]]
-    ])
   })
 })
 
@@ -370,7 +346,7 @@ describe("DeviceSeen", () => {
   const announce: Observation = { _tag: "Ssdp", ip: ip("192.0.2.10"), usn: "uuid:test-1::upnp:rootdevice" }
   const tags = (registry: Registry, sightings: ReadonlyArray<readonly [Observation, number]>) =>
     sightings.map(([o, now]) => {
-      const event = registry.add(o, now)
+      const event = registry.add(o, now).at(-1)
       return event && [event._tag, event.device.lastSeenMs]
     })
 

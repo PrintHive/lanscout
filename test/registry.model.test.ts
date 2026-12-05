@@ -1,5 +1,5 @@
 /**
- * Bounded model check of the registry, run on the real `Registry` and the watch loop's `record` step.
+ * Bounded model check of the registry, run on the real `Registry`.
  *
  * The registry is owned by one fiber, so the only nondeterminism is the order in which source observations,
  * clock advances, and expiry ticks reach it. This explores every sequence of the steps in `STEPS` up to `DEPTH`
@@ -7,7 +7,6 @@
  */
 import { describe, expect, it } from "vitest"
 import type { Device, Ipv4, Mac, Network, Observation } from "../src/domain.ts"
-import { record } from "../src/discover.ts"
 import { Registry } from "../src/registry.ts"
 import type { DeviceEvent } from "../src/registry.ts"
 
@@ -48,13 +47,6 @@ const STEPS: ReadonlyArray<Step> = [
   { name: `clock advances ${WAIT_MS / 1000} s`, kind: "wait" },
   { name: "expiry tick", kind: "expire" }
 ]
-
-/** The watch loop's step for one observation: the events it sends, in order. */
-const recordStep = (registry: Registry, o: Observation, now: number): ReadonlyArray<DeviceEvent> => {
-  const events: Array<DeviceEvent> = []
-  record(registry, o, now, (e) => void events.push(e))
-  return events
-}
 
 /** What a consumer that tracks devices from events alone holds, the way `lanscout --watch` does. */
 const applyEvent = (present: Map<string, Device>, e: DeviceEvent) => {
@@ -131,7 +123,7 @@ const run = (sequence: ReadonlyArray<number>): Counterexample | undefined => {
     try {
       if (step.kind === "wait") now += WAIT_MS
       else if (step.kind === "expire") events = registry.expire(now, STALE_AFTER_MS)
-      else events = recordStep(registry, step.observation, now)
+      else events = registry.add(step.observation, now)
     } catch (e) {
       return { steps: sequence.slice(0, i + 1).map((s) => STEPS[s]!.name), broken: `threw ${String(e)}` }
     }
