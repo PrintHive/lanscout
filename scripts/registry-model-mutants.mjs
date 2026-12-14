@@ -48,6 +48,13 @@ const mutants = [
     find: "    if (this.#serialsLinkedBy(keys).size > 1) return undefined\n",
     replace: "",
     expect: "two printers merged"
+  },
+  {
+    bug: "cfa5c8c's test: a printer that was already gone got a second DeviceGone when another printer took its address",
+    file: "src/registry.ts",
+    find: "if (wasLive && holder.addresses.size === 1) events.push",
+    replace: "if (holder.reportedId !== undefined && holder.addresses.size === 1) events.push",
+    expect: "does not hold"
   }
 ]
 

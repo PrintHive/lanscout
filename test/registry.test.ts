@@ -301,7 +301,6 @@ describe("Registry address moves", () => {
   })
 })
 
-
 describe("DeviceSeen", () => {
   const announce: Observation = { _tag: "Ssdp", ip: ip("192.0.2.10"), usn: "uuid:test-1::upnp:rootdevice" }
   const tags = (registry: Registry, sightings: ReadonlyArray<readonly [Observation, number]>) =>
