@@ -15,3 +15,5 @@ Each rule here is enforced by a check that fails when it is broken. When a corre
 | Rule | Enforced by |
 | --- | --- |
 | A watch consumer that applies events alone holds exactly the registry's devices; no two of its devices share an address; two printers never merge; a heard printer is listed; `DeviceSeen` keeps its throttle | `test/registry.model.test.ts` in `pnpm test`, and `scripts/registry-model-mutants.mjs` in CI, which proves the check still catches each past registry bug. See `.claude/skills/verify-registry/SKILL.md` |
+| Every registry event is made by `Registry.#report`, which also records it as the device's last report | `registry-report-only` in `scripts/lint.mjs` (`pnpm lint`, CI) |
+| `Registry.add` returns every event an observation causes, in the order to apply them | Its return type; there is no other way to get them |

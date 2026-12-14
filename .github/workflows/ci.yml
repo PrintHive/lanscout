@@ -32,6 +32,7 @@ jobs:
       - name: Check the effect peer is a range
         run: node -e "const v = require('./package.json').peerDependencies.effect; if (!v.startsWith('^')) { console.error('peerDependencies.effect must be a ^ range, got ' + v); process.exit(1) }"
       - run: pnpm typecheck
+      - run: pnpm lint
       - run: pnpm test
       # Re-breaks the registry with each past bug and requires the model check in test/registry.model.test.ts to fail.
       - name: Prove the registry model catches past bugs
