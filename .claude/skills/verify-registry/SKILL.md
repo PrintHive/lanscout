@@ -12,7 +12,7 @@ description: Model-check lanscout's device registry against its event promises. 
 3. **Two printers never merge.** A record that reported one printer serial never reports another. Harm: one printer vanishes into another's record.
 4. **A heard printer is listed.** Right after a printer is heard at an address, a present device with its serial lists that address. Harm: a printer on the network is missing from the scan.
 5. **`DeviceSeen` keeps its throttle.** No `DeviceSeen` arrives within `sightingEveryMs` of the device's previous event.
-6. **Events name a device the consumer holds.** Every event except `DeviceAdded` names a device the consumer holds, by its id or one of its `formerIds`. Harm: a watch reports a printer gone twice.
+6. **Only `DeviceAdded` introduces a device.** A `DeviceAdded` names a device the consumer does not hold. Every other event names one it does hold, by its id or one of its `formerIds`. Harm: a watch announces a device it already lists, or reports a printer gone twice.
 
 A step that throws also fails the check.
 
@@ -50,6 +50,6 @@ Not verified: sequences longer than the bound, observations outside the step set
 | 3, 4 | `#reclaimAddresses`, `#serialsLinkedBy`, `absorb`, `mergePrinter` in `src/registry.ts` |
 | 5 | `#report`, which every event passes through, in `src/registry.ts` |
 
-Past bugs the mutants put back: `4b0981e`, `cfa5c8c`, #4, #5, `4435b5a`, the stale-ARP printer merge this check found, and the second `DeviceGone` that `cfa5c8c`'s test guarded.
+Past bugs the mutants put back: `4b0981e`, `cfa5c8c`, #4, #5, `4435b5a`, the stale-ARP printer merge this check found, and the second `DeviceGone` that `cfa5c8c`'s test guarded. One more mutant removes a rule rather than restoring a bug: since watch mode (`10f6c3c`), a device merged with one already reported is not announced as new.
 
 Last confirmed in sync with the code at commit `698133d` plus this check's own PR. Move this forward only after you confirm the steps and invariants still describe the code at the new commit.

@@ -54,7 +54,14 @@ const mutants = [
     file: "src/registry.ts",
     find: "if (wasLive && holder.addresses.size === 1) events.push",
     replace: "if (holder.reportedId !== undefined && holder.addresses.size === 1) events.push",
-    expect: "does not hold"
+    expect: "a device the consumer does not hold"
+  },
+  {
+    bug: "10f6c3c's rule: a device merged with one already reported is not announced as new",
+    file: "src/registry.ts",
+    find: "const wasLive = (draft.reportedId !== undefined && !draft.gone) || absorbedLive",
+    replace: "const wasLive = draft.reportedId !== undefined && !draft.gone",
+    expect: "a device the consumer already holds"
   }
 ]
 
