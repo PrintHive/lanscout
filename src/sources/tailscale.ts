@@ -65,7 +65,6 @@ export const parseTailscaleStatus = (json: string): Effect.Effect<ReadonlyArray<
 export const tailscaleStatus = (cfg: Config) =>
   execFirst("tailscale", cfg.tailscaleBinaries, ["status", "--json"]).pipe(Effect.flatMap(parseTailscaleStatus))
 
-/** Emits `first` (the status the scan already read for route sweeps), then re-polls each round. */
 export const tailscale = (
   cfg: Config,
   first: Effect.Effect<ReadonlyArray<Observation>, SourceFailed>

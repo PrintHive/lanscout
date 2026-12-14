@@ -14,7 +14,7 @@ const ARP_LINE = /\((\d+\.\d+\.\d+\.\d+)\) at ([0-9a-fA-F:]+)(?:\s+\[\w+\])?\s+o
 
 /**
  * One row of an operating system's ARP table. `seenOn` is what the table says about the interface that learned it:
- * its name on macOS, BSD, and Linux, and its address on Windows. Only `arpObservations` turns a row into an observation.
+ * its name on macOS, BSD, and Linux, and its address on Windows.
  */
 export interface ArpEntry {
   readonly ip: Ipv4
@@ -43,7 +43,7 @@ export const parseProcNetArp = (text: string): ReadonlyArray<ArpEntry> =>
 /**
  * Parses Windows `arp -a`, which groups entries under one header per interface, `Interface: <address> --- 0x5`, and
  * writes MACs with dashes. The header's label is localized (German Windows prints `Schnittstelle:`), so it is matched
- * by shape. Each entry is `seenOn` its header's address.
+ * by shape.
  */
 export const parseWindowsArp = (text: string): ReadonlyArray<ArpEntry> => {
   let seenOn: string | undefined
@@ -68,18 +68,12 @@ const readTable = (): Effect.Effect<ReadonlyArray<ArpEntry>, SourceFailed> =>
       Effect.catch(() => exec("arp", "arp", ["-an"]).pipe(Effect.map(parseArpTable)))
     )
 
-/**
- * Turns ARP rows into observations, keeping rows learned on a selected interface and naming that interface. The
- * table lists every interface, `--interface` or not, and a row seen on an address no selected interface has, as when
- * an address changed during a watch, is dropped.
- */
 export const arpObservations = (entries: ReadonlyArray<ArpEntry>, networks: ReadonlyArray<Network>): ReadonlyArray<Observation> =>
   entries.flatMap(({ ip, mac, seenOn }) => {
     const net = networks.find((n) => n.iface === seenOn || n.address === seenOn)
     return net ? [{ _tag: "Arp" as const, ip, mac, iface: net.iface }] : []
   })
 
-/** Every address on each attached LAN, the hosts whose MACs the kernel can resolve. */
 export const lanHosts = (cfg: Config): ReadonlyArray<Ipv4> => {
   const hosts = new Set<Ipv4>()
   for (const n of cfg.networks) {
@@ -105,10 +99,6 @@ const nudge = (hosts: ReadonlyArray<Ipv4>) =>
     })
   ).pipe(Effect.ignore)
 
-/**
- * Reads the neighbour table, then each round nudges every LAN address and re-reads the table
- * every 250 ms for 2 s. Every read emits the whole table, so devices that stay are re-sighted.
- */
 export const arp = (cfg: Config): Stream.Stream<Observation, SourceFailed> =>
   Stream.callback<Observation, SourceFailed>((queue) =>
     Effect.gen(function*() {

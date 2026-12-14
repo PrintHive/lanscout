@@ -18,10 +18,7 @@ const TLS_TIMEOUT_MS = 2000
  */
 const HTTP_TIMEOUT_MS = 2500
 
-/**
- * Reads the peer certificate and closes. Verification is off on purpose: printers use
- * vendor-signed certificates, and the probe reads names without sending any data.
- */
+/** Verification is off on purpose: printers use vendor-signed certificates, and the probe reads names without sending any data. */
 const peerCertificate = (ip: Ipv4) =>
   Effect.callback<CertificateNames | undefined>((resume, signal) => {
     const socket = tls.connect({ host: ip, port: MQTT_TLS_PORT, rejectUnauthorized: false, timeout: TLS_TIMEOUT_MS })
@@ -68,7 +65,6 @@ const identify = (ip: Ipv4): Effect.Effect<ReadonlyArray<Observation>> =>
     }
   )
 
-/** Fingerprints each live host as a Bambu Lab printer (MQTT certificate) or a Klipper printer (Moonraker). */
 export const printer = (cfg: Config, targets: Stream.Stream<Ipv4>): Stream.Stream<Observation> =>
   targets.pipe(
     Stream.mapEffect(identify, { concurrency: Math.min(cfg.concurrency, 128), unordered: true }),

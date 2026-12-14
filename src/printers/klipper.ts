@@ -38,11 +38,6 @@ const splitMachineType = (machineType: string) => {
   return rest.length > 0 ? { manufacturer: manufacturer!, model: rest.join(" ") } : { model: machineType }
 }
 
-/**
- * Builds a Klipper printer from Moonraker's `/printer/info` and, when the firmware vendor
- * provides it, `/machine/system_info` product details. Returns `undefined` unless
- * `/printer/info` has the Moonraker shape.
- */
 export const klipperFromMoonraker = (printerInfo: unknown, systemInfo: unknown): Klipper | undefined => {
   const info = decodePrinterInfo(printerInfo)
   if (Option.isNone(info)) return undefined

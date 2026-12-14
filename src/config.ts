@@ -46,15 +46,9 @@ export interface Subnet {
 }
 
 export interface Config {
-  /** Undefined watches until interrupted. */
   readonly watchForMs: number | undefined
   readonly staleAfterMs: number
-  /** Undefined sends no `DeviceSeen`. */
   readonly sightingEveryMs: number | undefined
-  /**
-   * Longest gap between ARP, SSDP, and Tailscale rounds: a third of `staleAfterMs`, at most a
-   * minute, so a device that stays is re-sighted at least twice before it could go stale.
-   */
   readonly roundMaxMs: number
   readonly sources: ReadonlySet<Source>
   readonly concurrency: number
@@ -80,7 +74,6 @@ const positiveInt = (name: string, value: number | undefined, fallback: number):
   return value
 }
 
-/** A scan is a watch with a deadline. */
 export const scanWindow = ({ timeoutMs, ...options }: DiscoveryOptions): WatchOptions => ({
   ...options,
   watchForMs: positiveInt("timeoutMs", timeoutMs, 2000)

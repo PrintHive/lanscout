@@ -9,13 +9,12 @@ const modelBySerialPrefix: ReadonlyMap<string, string> = new Map(
   Object.values(bambuModels).flatMap((m) => (m.snPrefix ? [[m.snPrefix, m.name] as const] : []))
 )
 
-/** The model code wins; the first three characters of the serial are the fallback. */
 const modelOf = (code: string | undefined, serial: string | undefined): string | undefined =>
   (code && bambuModels[code]?.name) || (serial && modelBySerialPrefix.get(serial.slice(0, 3).toUpperCase())) || undefined
 
 /**
  * Bambu printers announce with SSDP-style NOTIFYs on UDP 1990 and 2021 and answer an
- * M-SEARCH with the same headers. `headers` keys must be lowercase.
+ * M-SEARCH with the same headers.
  */
 export const bambuFromSsdpHeaders = (headers: ReadonlyMap<string, string>): Bambu | undefined => {
   if (headers.get("nt") !== BAMBU_NT && headers.get("st") !== BAMBU_NT) return undefined
