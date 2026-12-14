@@ -74,6 +74,9 @@ const violation = (registry: Registry, world: World, step: Step, events: Readonl
         return `DeviceSeen for ${e.device.id} came ${now - last} ms after its previous event, inside sightingEveryMs (${SIGHTING_EVERY_MS} ms)`
       }
     }
+    const held = [e.device.id, ...(e._tag === "DeviceUpdated" ? e.formerIds : [])].some((id) => world.present.has(id))
+    if (e._tag === "DeviceAdded" && held) return `DeviceAdded for ${e.device.id}, a device the consumer already holds`
+    if (e._tag !== "DeviceAdded" && !held) return `${e._tag} for ${e.device.id}, a device the consumer does not hold`
     const serial = e.device.printer?.serial
     for (const id of [e.device.id, ...(e._tag === "DeviceUpdated" ? e.formerIds : [])]) {
       const before = world.serials.get(id)

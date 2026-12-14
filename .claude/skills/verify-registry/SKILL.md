@@ -5,13 +5,14 @@ description: Model-check lanscout's device registry against its event promises. 
 
 # Verify the registry
 
-`test/registry.model.test.ts` runs the real `Registry` through every sequence of up to 6 steps drawn from a fixed set of observations, clock advances, and expiry ticks. After every step it checks five promises a `lanscout --watch` consumer relies on:
+`test/registry.model.test.ts` runs the real `Registry` through every sequence of up to 6 steps drawn from a fixed set of observations, clock advances, and expiry ticks. After every step it checks six promises a `lanscout --watch` consumer relies on:
 
 1. **Events alone are enough.** A consumer that applies each event the way `runWatch` in `src/cli.ts` does holds exactly the devices `registry.devices()` holds, field for field except `lastSeenMs`. Harm when broken: a watch shows a device at an address it left, or misses one.
 2. **One device per address.** After each single event, no two devices the consumer holds share an address. Harm: two printers listed at one IP, because the device that took an address was reported before the one that lost it.
 3. **Two printers never merge.** A record that reported one printer serial never reports another. Harm: one printer vanishes into another's record.
 4. **A heard printer is listed.** Right after a printer is heard at an address, a present device with its serial lists that address. Harm: a printer on the network is missing from the scan.
 5. **`DeviceSeen` keeps its throttle.** No `DeviceSeen` arrives within `sightingEveryMs` of the device's previous event.
+6. **Only `DeviceAdded` introduces a device.** A `DeviceAdded` names a device the consumer does not hold. Every other event names one it does hold, by its id or one of its `formerIds`. Harm: a watch announces a device it already lists, or reports a printer gone twice.
 
 A step that throws also fails the check.
 
@@ -45,10 +46,10 @@ Not verified: sequences longer than the bound, observations outside the step set
 
 | Promise | Code it covers |
 | --- | --- |
-| 1, 2 | `Registry.add`, `Registry.expire`, `#report`, `#reclaimAddresses`, `#unlink` in `src/registry.ts` |
+| 1, 2, 6 | `Registry.add`, `Registry.expire`, `#report`, `#reclaimAddresses`, `#unlink` in `src/registry.ts` |
 | 3, 4 | `#reclaimAddresses`, `#serialsLinkedBy`, `absorb`, `mergePrinter` in `src/registry.ts` |
 | 5 | `#report`, which every event passes through, in `src/registry.ts` |
 
-Past bugs the mutants put back: `4b0981e`, `cfa5c8c`, #4, #5, `4435b5a`, and the stale-ARP printer merge this check found.
+Past bugs the mutants put back: `4b0981e`, `cfa5c8c`, #4, #5, `4435b5a`, the stale-ARP printer merge this check found, and the second `DeviceGone` that `cfa5c8c`'s test guarded. One more mutant removes a rule rather than restoring a bug: since watch mode (`10f6c3c`), a device merged with one already reported is not announced as new.
 
 Last confirmed in sync with the code at commit `698133d` plus this check's own PR. Move this forward only after you confirm the steps and invariants still describe the code at the new commit.
