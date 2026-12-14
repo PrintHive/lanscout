@@ -6,13 +6,13 @@
  * and checks the invariants in `violation` after each step. See `.claude/skills/verify-registry/SKILL.md`.
  */
 import { describe, expect, it } from "vitest"
-import type { Device, Ipv4, Mac, Network, Observation } from "../src/domain.ts"
+import type { Device, Iface, Ipv4, Mac, Network, Observation } from "../src/domain.ts"
 import { Registry } from "../src/registry.ts"
 import type { DeviceEvent } from "../src/registry.ts"
 
 const ip = (s: string) => s as Ipv4
 
-const networks: ReadonlyArray<Network> = [{ iface: "en0", kind: "lan", address: ip("192.0.2.1"), prefix: 24 }]
+const networks: ReadonlyArray<Network> = [{ iface: "en0" as Iface, kind: "lan", address: ip("192.0.2.1"), prefix: 24 }]
 
 const STALE_AFTER_MS = 60_000
 const SIGHTING_EVERY_MS = 30_000
@@ -36,7 +36,7 @@ const STEPS: ReadonlyArray<Step> = [
   { name: "printer A heard at .41", kind: "observe", observation: printer("01S00A000000001", "192.0.2.41") },
   { name: "printer A heard at .42", kind: "observe", observation: printer("01S00A000000001", "192.0.2.42") },
   { name: "printer B heard at .41", kind: "observe", observation: printer("01S00A000000002", "192.0.2.41") },
-  { name: "ARP lists .41", kind: "observe", observation: { _tag: "Arp", ip: ip("192.0.2.41"), mac: "02:00:00:00:00:41" as Mac, iface: "en0" } },
+  { name: "ARP lists .41", kind: "observe", observation: { _tag: "Arp", ip: ip("192.0.2.41"), mac: "02:00:00:00:00:41" as Mac, iface: "en0" as Iface } },
   { name: "port 80 open at .41", kind: "observe", observation: { _tag: "Tcp", ip: ip("192.0.2.41"), port: 80 } },
   { name: "mDNS host nas at .42", kind: "observe", observation: { _tag: "Mdns", ip: ip("192.0.2.42"), hostname: "nas.local", services: [] } },
   {
