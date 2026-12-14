@@ -7,3 +7,11 @@ Rules:
 - If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
 - Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
 - After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+
+## Rules and what enforces them
+
+Each rule here is enforced by a check that fails when it is broken. When a correction repeats, add the check before the row.
+
+| Rule | Enforced by |
+| --- | --- |
+| A watch consumer that applies events alone holds exactly the registry's devices; no two of its devices share an address; two printers never merge; a heard printer is listed; `DeviceSeen` keeps its throttle | `test/registry.model.test.ts` in `pnpm test`, and `scripts/registry-model-mutants.mjs` in CI, which proves the check still catches each past registry bug. See `.claude/skills/verify-registry/SKILL.md` |

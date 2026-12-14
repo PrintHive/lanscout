@@ -330,6 +330,19 @@ describe("Registry address moves", () => {
   })
 })
 
+describe("Registry printer identity", () => {
+  it("does not merge two printers when the ARP cache still maps an address to the printer that left it", () => {
+    const registry = new Registry(networks)
+    const printerAt = (serial: string): Observation => ({ _tag: "Printer", ip: ip("192.0.2.41"), via: "printer", printer: { kind: "bambu", serial, modelCode: "C11" } })
+    const cached: Observation = { _tag: "Arp", ip: ip("192.0.2.41"), mac: mac("02:00:00:00:00:41"), iface: "en0" }
+    registry.add(cached, 0)
+    registry.add(printerAt("01S00A000000002"), 0)
+    registry.add(printerAt("01S00A000000001"), 0)
+    expect(registry.add(cached, 0)).toBeUndefined()
+    expect(registry.devices().map((d) => [d.id, d.printer?.serial])).toEqual([["sn:01S00A000000001", "01S00A000000001"]])
+  })
+})
+
 describe("record", () => {
   it("reports a device that loses its address before the device that takes it", () => {
     const sighting = (serial: string, address: string): Observation => ({

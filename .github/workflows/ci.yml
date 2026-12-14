@@ -33,6 +33,10 @@ jobs:
         run: node -e "const v = require('./package.json').peerDependencies.effect; if (!v.startsWith('^')) { console.error('peerDependencies.effect must be a ^ range, got ' + v); process.exit(1) }"
       - run: pnpm typecheck
       - run: pnpm test
+      # Re-breaks the registry with each past bug and requires the model check in test/registry.model.test.ts to fail.
+      - name: Prove the registry model catches past bugs
+        if: matrix.node == 26
+        run: node scripts/registry-model-mutants.mjs
       - run: pnpm build
       - uses: actions/upload-artifact@v4
         if: matrix.node == 26

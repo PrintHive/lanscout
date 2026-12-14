@@ -281,6 +281,7 @@ export class Registry {
     const handler = handlers[o._tag] as Handler<typeof o._tag>
     const keys = handler.keys(o as never)
     this.#reclaimAddresses(keys, now)
+    if (this.#serialsLinkedBy(keys).size > 1) return undefined
     const formerIds: Array<string> = []
     let absorbedLive = false
     let root: Key | undefined
@@ -401,6 +402,21 @@ export class Registry {
         this.#reclaimed.push({ _tag: "DeviceUpdated", device, formerIds: [] })
       }
     }
+  }
+
+  /**
+   * Printer serials among the observation's own keys and the records its keys already belong to. More than one means
+   * the observation would merge two printers, as when the ARP cache still maps an address to the MAC of the printer
+   * that held it before a DHCP move. A serial is proof of identity and a cached link is not, so such an observation
+   * is dropped.
+   */
+  #serialsLinkedBy(keys: ReadonlyArray<Key>): ReadonlySet<Key> {
+    const serials = new Set(keys.filter((k) => k.startsWith("sn:")))
+    for (const key of keys) {
+      if (!this.#parent.has(key)) continue
+      for (const k of this.#drafts.get(this.#find(key))!.keys) if (k.startsWith("sn:")) serials.add(k)
+    }
+    return serials
   }
 
   /**
