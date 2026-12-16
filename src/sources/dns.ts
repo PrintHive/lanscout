@@ -51,12 +51,12 @@ const readName = (buf: Buffer, start: number): [string, number] => {
   throw new RangeError("compression loop")
 }
 
-/** Reads the length-prefixed character-strings of a TXT record's rdata. Empty strings are dropped. */
+/** Reads the length-prefixed character-strings of a TXT record's rdata. Empty strings are dropped, and a string that runs past the record ends it. */
 const readStrings = (buf: Buffer, start: number, end: number): ReadonlyArray<string> => {
   const out: Array<string> = []
   for (let offset = start; offset < end;) {
     const len = buf[offset]!
-    if (offset + 1 + len > end) throw new RangeError("TXT string runs past record")
+    if (offset + 1 + len > end) break
     if (len > 0) out.push(buf.toString("utf8", offset + 1, offset + 1 + len))
     offset += 1 + len
   }

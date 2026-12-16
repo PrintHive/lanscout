@@ -224,6 +224,21 @@ describe("OctoPrint mDNS", () => {
     expect(observation?.printer).toMatchObject({ manufacturer: "Creality", model: "Ender-3 V2" })
   })
 
+  it("keeps an instance name that contains a line break", () => {
+    const msg = decodeMessage(namedReply)
+    const rename = (n: string) => n.replace("Workshop Ender", "Workshop\nEnder")
+    const records = msg.records.map((r) => ({ ...r, name: rename(r.name), ...(r.type === "PTR" ? { target: rename(r.target) } : {}) }))
+    expect(octoprintFromMdns({ ...msg, records }, ip("192.168.0.61")).map((o) => o.printer.name)).toEqual(["Workshop\nEnder"])
+  })
+
+  it("keeps a packet's other records when one TXT string runs past its record", () => {
+    const header = [0, 0, 0x84, 0, 0, 0, 0, 2, 0, 0, 0, 0]
+    const badTxt = [0, 0, 16, 0, 1, 0, 0, 0, 120, 0, 2, 5, 0x61]
+    const a = [0, 0, 1, 0, 1, 0, 0, 0, 120, 0, 4, 192, 0, 2, 1]
+    const msg = decodeMessage(Buffer.from([...header, ...badTxt, ...a]))
+    expect(msg.records.map((r) => r.type)).toEqual(["TXT", "A"])
+  })
+
   it("reports one printer when its records spell the instance name in different case", () => {
     const msg = decodeMessage(namedReply)
     const records = msg.records.map((r) => (r.type === "PTR" ? { ...r, target: r.target.toUpperCase() } : r))

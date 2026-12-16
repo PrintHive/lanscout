@@ -11,7 +11,7 @@ const STOCK_MODEL = "OctoPrint"
 
 /** `OctoPrint instance "Name"` when the user named the instance; `OctoPrint instance on <hostname>` otherwise. */
 const instanceName = (instance: string): string | undefined =>
-  /^OctoPrint instance "(.+)"$/.exec(instance.slice(0, -(OCTOPRINT_SERVICE.length + 1)))?.[1]
+  /^OctoPrint instance "(.+)"$/s.exec(instance.slice(0, -(OCTOPRINT_SERVICE.length + 1)))?.[1]
 
 /**
  * Reads the keys OctoPrint's discovery plugin puts in its TXT record. The `u` and `p` keys,
