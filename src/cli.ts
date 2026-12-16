@@ -12,7 +12,7 @@ import { discover, watch } from "./discover.ts"
 
 const USAGE = `usage: lanscout [options]
 
-  --printers              list only Bambu Lab and Klipper printers (4000 ms budget)
+  --printers              list only Bambu Lab, Klipper, and OctoPrint printers (4000 ms budget)
   --timeout <ms>          scan budget (default 2000)
   --watch                 keep watching until Ctrl-C; print devices as they join (+) and leave (-)
   --watch-for <ms>        watch for this long, then stop
@@ -39,14 +39,28 @@ interface View {
   readonly noun: string
 }
 
-const printerStatus = (p: Printer): string =>
-  (p.kind === "bambu"
-    ? [p.mode && `${p.mode} mode`, p.bound === undefined ? undefined : p.bound ? "bound" : "unbound", p.signalDbm === undefined ? undefined : `${p.signalDbm} dBm`]
-    : [p.state && `klippy ${p.state}`, p.klipperVersion && `klipper ${p.klipperVersion}`])
-    .filter(Boolean).join(", ")
+const printerStatus = (p: Printer): string => {
+  switch (p.kind) {
+    case "bambu":
+      return [p.mode && `${p.mode} mode`, p.bound === undefined ? undefined : p.bound ? "bound" : "unbound", p.signalDbm === undefined ? undefined : `${p.signalDbm} dBm`]
+        .filter(Boolean).join(", ")
+    case "klipper":
+      return [p.state && `klippy ${p.state}`, p.klipperVersion && `klipper ${p.klipperVersion}`].filter(Boolean).join(", ")
+    case "octoprint":
+      return p.port === undefined ? "" : `web :${p.port}${p.path ?? "/"}`
+  }
+}
 
-const printerModel = (p: Printer): string =>
-  p.kind === "bambu" ? `Bambu Lab ${p.model ?? p.modelCode ?? ""}`.trim() : `${p.manufacturer ?? "Klipper"} ${p.model ?? ""}`.trim()
+const printerModel = (p: Printer): string => {
+  switch (p.kind) {
+    case "bambu":
+      return `Bambu Lab ${p.model ?? p.modelCode ?? ""}`.trim()
+    case "klipper":
+      return `${p.manufacturer ?? "Klipper"} ${p.model ?? ""}`.trim()
+    case "octoprint":
+      return p.model ? `${p.manufacturer ?? ""} ${p.model} (OctoPrint)`.trim() : "OctoPrint"
+  }
+}
 
 const views: { readonly [K in "devices" | "printers"]: View } = {
   devices: {
@@ -70,7 +84,7 @@ const views: { readonly [K in "devices" | "printers"]: View } = {
     columns: [
       ["IP", (d) => d.ips.find((ip) => !ip.startsWith("100.")) ?? d.ips[0] ?? ""],
       ["PRINTER", (d) => printerModel(d.printer!)],
-      ["NAME", (d) => d.printer!.name ?? (d.printer!.kind === "klipper" ? d.printer!.hostname : undefined) ?? ""],
+      ["NAME", (d) => d.printer!.name ?? (d.printer!.kind === "bambu" ? undefined : d.printer!.hostname) ?? ""],
       ["SERIAL", (d) => d.printer!.serial ?? ""],
       ["FIRMWARE", (d) => d.printer!.firmware ?? ""],
       ["STATUS", (d) => printerStatus(d.printer!)]

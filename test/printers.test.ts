@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest"
 import type { Iface, Ipv4, Mac, Network } from "../src/domain.ts"
 import { printerFromCertificate } from "../src/printers/bambu.ts"
 import { klipperFromMoonraker } from "../src/printers/klipper.ts"
+import { octoprintFromMdns } from "../src/printers/octoprint.ts"
+import type { DnsRecord } from "../src/sources/dns.ts"
+import { decodeMessage } from "../src/sources/dns.ts"
+import { observationsFromMessage } from "../src/sources/mdns.ts"
 import { Registry } from "../src/registry.ts"
 import { parseSsdp } from "../src/sources/ssdp.ts"
 
@@ -136,5 +140,108 @@ describe("Bambu model table", () => {
   it("names an H2C from its serial prefix when only the certificate has been seen", () => {
     expect(printerFromCertificate({ subject: { CN: "31B00A000000005" }, issuer: { CN: "BBL CA" } }))
       .toEqual({ kind: "bambu", serial: "31B00A000000005", model: "H2C" })
+  })
+})
+
+/**
+ * Replies from OctoPrint 2.0.2 to a `_octoprint._tcp.local` PTR query, captured off the wire. The
+ * host's Tailscale address in each was replaced with 100.64.0.10. `stockReply` is a fresh install.
+ * `namedReply` has an instance name, a vendor and model, and HTTP basic-auth credentials set.
+ * The doubled `.local.local` is on the wire: on macOS, OctoPrint's hostname already ends in `.local`.
+ */
+const stockReply = Buffer.from(
+  "AACEAAABAAEAAAAFCl9vY3RvcHJpbnQEX3RjcAVsb2NhbAAADAABwAwADAABAAARlAAsI09jdG9QcmludCBpbnN0YW5jZSBvbiBNYWNCb29rLVByby0yBWxvY2FswAzAMwAhAAEAAAB4ABwAAAAAE+sNTWFjQm9vay1Qcm8tMgVsb2NhbMAcwHEAAQABAAAAeAAEwKgAPcAzAC8AAQAAAHgACMAzAAQAAAAIwHEAAQABAAAAeAAEZEAACsAzABAAAQAAEZQATwZwYXRoPS8NdmVyc2lvbj0yLjAuMil1dWlkPWNjYzI1ODRlLTA0MzItNDFjOC04ZDJiLTMxN2I0ZDUxYmRhZA9tb2RlbD1PY3RvUHJpbnQ=",
+  "base64"
+)
+const namedReply = Buffer.from(
+  "AACEAAABAAEAAAAFCl9vY3RvcHJpbnQEX3RjcAVsb2NhbAAADAABwAwADAABAAARlAAmI09jdG9QcmludCBpbnN0YW5jZSAiV29ya3Nob3AgRW5kZXIiwAzAMwAhAAEAAAB4ABwAAAAAE+sNTWFjQm9vay1Qcm8tMgVsb2NhbMAcwGsAAQABAAAAeAAEZEAACsAzAC8AAQAAAHgACMAzAAQAAAAIwGsAAQABAAAAeAAEwKgAPcAzABAAAQAAEZQAcgZwYXRoPS8HdT1hZG1pbglwPWh1bnRlcjINdmVyc2lvbj0yLjAuMil1dWlkPTM4OWFmNjE5LTI2MDItNDc2OS05ZDlkLTE3ZTRlZWMwNmU2YRBtb2RlbD1FbmRlci0zIFYyD3ZlbmRvcj1DcmVhbGl0eQ==",
+  "base64"
+)
+
+describe("OctoPrint mDNS", () => {
+  it("identifies a stock OctoPrint install from its captured reply", () => {
+    expect(octoprintFromMdns(decodeMessage(stockReply), ip("192.168.0.61"))).toEqual([{
+      _tag: "Printer",
+      ip: "192.168.0.61",
+      via: "mdns",
+      printer: {
+        kind: "octoprint",
+        hostname: "macbook-pro-2.local.local",
+        port: 5099,
+        path: "/",
+        firmware: "2.0.2",
+        uuid: "ccc2584e-0432-41c8-8d2b-317b4d51bdad"
+      }
+    }])
+  })
+
+  it("reads the instance name, vendor, and model, and drops the basic-auth credentials", () => {
+    const [observation] = octoprintFromMdns(decodeMessage(namedReply), ip("192.168.0.61"))
+    expect(observation).toEqual({
+      _tag: "Printer",
+      ip: "192.168.0.61",
+      via: "mdns",
+      printer: {
+        kind: "octoprint",
+        name: "Workshop Ender",
+        hostname: "macbook-pro-2.local.local",
+        port: 5099,
+        path: "/",
+        firmware: "2.0.2",
+        uuid: "389af619-2602-4769-9d9d-17e4eec06e6a",
+        manufacturer: "Creality",
+        model: "Ender-3 V2"
+      }
+    })
+    expect(JSON.stringify(observation)).not.toMatch(/admin|hunter2/)
+  })
+
+  it("places the printer at the sender, not the host's tailnet address listed first", () => {
+    expect(octoprintFromMdns(decodeMessage(namedReply), ip("192.168.0.61")).map((o) => o.ip)).toEqual(["192.168.0.61"])
+  })
+
+  it("still reports the host's services alongside the printer", () => {
+    expect(observationsFromMessage(decodeMessage(namedReply), ip("192.168.0.61"))).toEqual([
+      { _tag: "Mdns", ip: "192.168.0.61", hostname: "macbook-pro-2.local.local", services: ["_octoprint._tcp"] }
+    ])
+  })
+
+  it("ignores a query that names OctoPrint records", () => {
+    const query = { ...decodeMessage(namedReply), isResponse: false }
+    expect(octoprintFromMdns(query, ip("192.168.0.61"))).toEqual([])
+  })
+
+  it("ignores a PTR answer whose target is not an OctoPrint instance", () => {
+    const msg = decodeMessage(namedReply)
+    const stray: DnsRecord = { type: "PTR", name: "_octoprint._tcp.local", ttl: 120, target: "printer.local" }
+    expect(octoprintFromMdns({ ...msg, records: [stray] }, ip("192.168.0.61"))).toEqual([])
+  })
+
+  it("keeps the first value of a repeated TXT key, as RFC 6763 section 6.4 requires", () => {
+    const msg = decodeMessage(namedReply)
+    const records = msg.records.map((r) => (r.type === "TXT" ? { ...r, entries: [...r.entries, "model=OctoPrint", "vendor=Other"] } : r))
+    const [observation] = octoprintFromMdns({ ...msg, records }, ip("192.168.0.61"))
+    expect(observation?.printer).toMatchObject({ manufacturer: "Creality", model: "Ender-3 V2" })
+  })
+
+  it("keeps an instance name that contains a line break", () => {
+    const msg = decodeMessage(namedReply)
+    const rename = (n: string) => n.replace("Workshop Ender", "Workshop\nEnder")
+    const records = msg.records.map((r) => ({ ...r, name: rename(r.name), ...(r.type === "PTR" ? { target: rename(r.target) } : {}) }))
+    expect(octoprintFromMdns({ ...msg, records }, ip("192.168.0.61")).map((o) => o.printer.name)).toEqual(["Workshop\nEnder"])
+  })
+
+  it("keeps a packet's other records when one TXT string runs past its record", () => {
+    const header = [0, 0, 0x84, 0, 0, 0, 0, 2, 0, 0, 0, 0]
+    const badTxt = [0, 0, 16, 0, 1, 0, 0, 0, 120, 0, 2, 5, 0x61]
+    const a = [0, 0, 1, 0, 1, 0, 0, 0, 120, 0, 4, 192, 0, 2, 1]
+    const msg = decodeMessage(Buffer.from([...header, ...badTxt, ...a]))
+    expect(msg.records.map((r) => r.type)).toEqual(["TXT", "A"])
+  })
+
+  it("reports one printer when its records spell the instance name in different case", () => {
+    const msg = decodeMessage(namedReply)
+    const records = msg.records.map((r) => (r.type === "PTR" ? { ...r, target: r.target.toUpperCase() } : r))
+    expect(octoprintFromMdns({ ...msg, records }, ip("192.168.0.61")).map((o) => o.printer.name)).toEqual(["Workshop Ender"])
   })
 })
