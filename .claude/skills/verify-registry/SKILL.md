@@ -9,7 +9,7 @@ description: Model-check lanscout's device registry against its event promises. 
 
 1. **Events alone are enough.** A consumer that applies each event the way `runWatch` in `src/cli.ts` does holds exactly the devices `registry.devices()` holds, field for field except `lastSeenMs`. Harm when broken: a watch shows a device at an address it left, or misses one.
 2. **One device per address.** After each single event, no two devices the consumer holds share an address. Harm: two printers listed at one IP, because the device that took an address was reported before the one that lost it.
-3. **Two printers never merge.** A record that reported one printer serial never reports another. Harm: one printer vanishes into another's record.
+3. **Two printers never merge.** A record that reported a printer never reports one of another kind, or one with another serial. Harm: one printer vanishes into another's record, or a record shows one printer under another's id.
 4. **A heard printer is listed.** Right after a printer is heard at an address, a present device with its serial lists that address. Harm: a printer on the network is missing from the scan.
 5. **`DeviceSeen` keeps its throttle.** No `DeviceSeen` arrives within `sightingEveryMs` of the device's previous event.
 6. **Only `DeviceAdded` introduces a device.** A `DeviceAdded` names a device the consumer does not hold. Every other event names one it does hold, by its id or one of its `formerIds`. Harm: a watch announces a device it already lists, or reports a printer gone twice.
@@ -21,8 +21,8 @@ A step that throws also fails the check.
 Run it when a change touches any file under Coverage. It is part of `pnpm test`, so CI runs it on every pull request.
 
 ```sh
-pnpm vitest run test/registry.model.test.ts                          # depth 6, about 15 s
-REGISTRY_MODEL_DEPTH=7 pnpm vitest run test/registry.model.test.ts   # about 2.5 min, before a registry PR
+pnpm vitest run test/registry.model.test.ts                          # depth 6: 1.1 million sequences
+REGISTRY_MODEL_DEPTH=7 pnpm vitest run test/registry.model.test.ts   # depth 7: 11 million, before a registry PR
 node scripts/registry-model-mutants.mjs                              # proves the check still catches each past bug
 ```
 
@@ -38,7 +38,9 @@ If a mutant in `scripts/registry-model-mutants.mjs` reports `STALE`, the code it
 
 ## Scope
 
-Verified: every order of the 9 steps in `STEPS`, up to 6 steps in CI and 7 when run by hand, against the real code. The steps cover two printers that trade one address, a printer that moves address, a cached ARP entry, an open port, an mDNS host, an addressless Tailscale peer, a 35 s clock advance, and an expiry tick with `staleAfterMs` 60 s and `sightingEveryMs` 30 s.
+Verified: every order of the 10 steps in `STEPS`, up to 6 steps in CI and 7 when run by hand, against the real code. The steps cover two printers that trade one address, a printer that moves address, an OctoPrint host with no serial at a printer's address, a cached ARP entry, an open port, an mDNS host, an addressless Tailscale peer, a 35 s clock advance, and an expiry tick with `staleAfterMs` 60 s and `sightingEveryMs` 30 s.
+
+With 9 steps, depth 6 took about 15 s in CI and depth 7 about 6 min on a laptop. The 10th step roughly doubles both.
 
 Not verified: sequences longer than the bound, observations outside the step set (SSDP, more than two printers or addresses, two MACs), liveness checks from `registry.due`, the sources themselves, and the `Stream` wiring in `fold`.
 
@@ -50,6 +52,10 @@ Not verified: sequences longer than the bound, observations outside the step set
 | 3, 4 | `#reclaimAddresses`, `#serialsLinkedBy`, `absorb`, `mergePrinter` in `src/registry.ts` |
 | 5 | `#report`, which every event passes through, in `src/registry.ts` |
 
-Past bugs the mutants put back: `4b0981e`, `cfa5c8c`, #4, #5, `4435b5a`, the stale-ARP printer merge this check found, and the second `DeviceGone` that `cfa5c8c`'s test guarded. One more mutant removes a rule rather than restoring a bug: since watch mode (`10f6c3c`), a device merged with one already reported is not announced as new.
+Past bugs the mutants put back: `4b0981e`, `cfa5c8c`, #4, #5, `4435b5a`, the stale-ARP printer merge this check found, and the second `DeviceGone` that `cfa5c8c`'s test guarded. One more mutant removes a rule rather than restoring a bug: since watch mode (`10f6c3c`), a device merged with one still live is not announced as new.
 
-Last confirmed in sync with the code at commit `698133d` plus this check's own PR. Move this forward only after you confirm the steps and invariants still describe the code at the new commit.
+Last confirmed in sync with the code at commit `8aad4c5`. At that commit promise 3 fails: see the open bug below.
+
+## Open bug
+
+A printer with no serial (OctoPrint always, Klipper when Moonraker reports none) has only an `ip:` key, `#reclaimAddresses` returns early without a serial, and `mergePrinter` replaces a printer of another kind. So a serial-less printer that takes a gone printer's address joins that printer's record, and a serialized printer that takes a serial-less printer's address inherits its record. Since `0f701b2`; #7 made it more common. Move this forward only after you confirm the steps and invariants still describe the code at the new commit.
