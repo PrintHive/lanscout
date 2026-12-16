@@ -31,7 +31,7 @@ const describe = (p: Printer): string => {
 
 const row = (d: Device & { printer: Printer }) => {
   const p = d.printer
-  const make = p.kind === "bambu" ? "Bambu Lab" : p.kind === "klipper" ? p.manufacturer ?? "Klipper" : p.manufacturer ?? (p.model ? "" : "OctoPrint")
+  const make = p.kind === "bambu" ? "Bambu Lab" : p.kind === "klipper" ? p.manufacturer ?? "Klipper" : p.model ? p.manufacturer ?? "" : "OctoPrint"
   return [
     d.ips.find((ip) => !ip.startsWith("100.")) ?? d.ips[0] ?? "",
     `${make} ${p.model ?? (p.kind === "bambu" ? p.modelCode ?? "" : "")}${p.kind === "octoprint" && p.model ? " (OctoPrint)" : ""}`.trim(),

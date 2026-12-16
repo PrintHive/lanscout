@@ -44,12 +44,12 @@ export const octoprintFromMdns = (msg: DnsMessage, from: Ipv4): ReadonlyArray<Ex
   const records = msg.records.filter((r) => r.ttl > 0)
   const suffix = `.${OCTOPRINT_SERVICE}`
   const instances = new Map<string, string>()
-  const add = (name: string) => {
-    if (name.toLowerCase().endsWith(suffix) && !instances.has(name.toLowerCase())) instances.set(name.toLowerCase(), name)
+  const add = (name: string, owner: boolean) => {
+    if (name.toLowerCase().endsWith(suffix) && (owner || !instances.has(name.toLowerCase()))) instances.set(name.toLowerCase(), name)
   }
   for (const r of records) {
-    if (r.type === "PTR" && r.name.toLowerCase() === OCTOPRINT_SERVICE) add(r.target)
-    else if (r.type === "SRV" || r.type === "TXT") add(r.name)
+    if (r.type === "PTR" && r.name.toLowerCase() === OCTOPRINT_SERVICE) add(r.target, false)
+    else if (r.type === "SRV" || r.type === "TXT") add(r.name, true)
   }
   return [...instances.values()].map((instance) => {
     const owns = (r: { readonly name: string }) => r.name.toLowerCase() === instance.toLowerCase()

@@ -227,6 +227,6 @@ describe("OctoPrint mDNS", () => {
   it("reports one printer when its records spell the instance name in different case", () => {
     const msg = decodeMessage(namedReply)
     const records = msg.records.map((r) => (r.type === "PTR" ? { ...r, target: r.target.toUpperCase() } : r))
-    expect(octoprintFromMdns({ ...msg, records }, ip("192.168.0.61"))).toHaveLength(1)
+    expect(octoprintFromMdns({ ...msg, records }, ip("192.168.0.61")).map((o) => o.printer.name)).toEqual(["Workshop Ender"])
   })
 })
