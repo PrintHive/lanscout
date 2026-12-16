@@ -34,7 +34,7 @@ const row = (d: Device & { printer: Printer }) => {
   const make = p.kind === "bambu" ? "Bambu Lab" : p.kind === "klipper" ? p.manufacturer ?? "Klipper" : p.manufacturer ?? "OctoPrint"
   return [
     d.ips.find((ip) => !ip.startsWith("100.")) ?? d.ips[0] ?? "",
-    `${make} ${p.model ?? (p.kind === "bambu" ? p.modelCode ?? "" : "")}`.trim(),
+    `${make} ${p.model ?? (p.kind === "bambu" ? p.modelCode ?? "" : "")}${p.kind === "octoprint" && p.model ? " (OctoPrint)" : ""}`.trim(),
     p.name ?? (p.kind === "bambu" ? undefined : p.hostname) ?? "",
     p.serial ?? "",
     p.firmware ?? "",
@@ -50,5 +50,7 @@ if (args.includes("--json")) {
   const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i]!.length)))
   for (const r of [head, ...rows]) process.stdout.write(`${r.map((c, i) => c.padEnd(widths[i]!)).join("  ").trimEnd()}\n`)
 }
-const bambu = printers.filter((d) => d.printer.kind === "bambu").length
-process.stderr.write(`${bambu} Bambu Lab and ${printers.length - bambu} Klipper printers in ${elapsedMs}ms\n`)
+const count = (kind: Printer["kind"]) => printers.filter((d) => d.printer.kind === kind).length
+const octoprint = count("octoprint")
+const kinds = `${count("bambu")} Bambu Lab${octoprint > 0 ? `, ${count("klipper")} Klipper, and ${octoprint} OctoPrint` : ` and ${count("klipper")} Klipper`}`
+process.stderr.write(`${kinds} printers in ${elapsedMs}ms\n`)
