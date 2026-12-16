@@ -62,6 +62,20 @@ const mutants = [
     find: "const wasLive = (draft.reportedId !== undefined && !draft.gone) || absorbedLive",
     replace: "const wasLive = draft.reportedId !== undefined && !draft.gone",
     expect: "a device the consumer already holds"
+  },
+  {
+    bug: "#14: a printer did not take the address of a printer of another kind, so the merge guard dropped it unlisted",
+    file: "src/registry.ts",
+    find: "return otherSerial || otherKind",
+    replace: "return otherSerial",
+    expect: "no present device"
+  },
+  {
+    bug: "#14's guard: an observation linking two printer kinds merged them into one record",
+    file: "src/registry.ts",
+    find: " || this.#printerKindsLinkedBy(o, keys).size > 1",
+    replace: "",
+    expect: "two printers merged"
   }
 ]
 

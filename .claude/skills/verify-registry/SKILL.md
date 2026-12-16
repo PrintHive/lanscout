@@ -40,7 +40,7 @@ If a mutant in `scripts/registry-model-mutants.mjs` reports `STALE`, the code it
 
 Verified: every order of the 10 steps in `STEPS`, up to 6 steps in CI and 7 when run by hand, against the real code. The steps cover two printers that trade one address, a printer that moves address, an OctoPrint host with no serial at a printer's address, a cached ARP entry, an open port, an mDNS host, an addressless Tailscale peer, a 35 s clock advance, and an expiry tick with `staleAfterMs` 60 s and `sightingEveryMs` 30 s.
 
-With 9 steps, depth 6 took about 15 s in CI and depth 7 about 6 min on a laptop. The 10th step roughly doubles both.
+With 10 steps, depth 6 takes about 29 s on a laptop. With 9 steps it took about 15 s in CI and depth 7 about 6 min on a laptop; expect depth 7 to take roughly twice that now (not measured).
 
 Not verified: sequences longer than the bound, observations outside the step set (SSDP, more than two printers or addresses, two MACs), liveness checks from `registry.due`, the sources themselves, and the `Stream` wiring in `fold`.
 
@@ -49,13 +49,9 @@ Not verified: sequences longer than the bound, observations outside the step set
 | Promise | Code it covers |
 | --- | --- |
 | 1, 2, 6 | `Registry.add`, `Registry.expire`, `#report`, `#reclaimAddresses`, `#unlink` in `src/registry.ts` |
-| 3, 4 | `#reclaimAddresses`, `#serialsLinkedBy`, `absorb`, `mergePrinter` in `src/registry.ts` |
+| 3, 4 | `#reclaimAddresses`, `#serialsLinkedBy`, `#printerKindsLinkedBy`, `absorb`, `mergePrinter` in `src/registry.ts` |
 | 5 | `#report`, which every event passes through, in `src/registry.ts` |
 
-Past bugs the mutants put back: `4b0981e`, `cfa5c8c`, #4, #5, `4435b5a`, the stale-ARP printer merge this check found, and the second `DeviceGone` that `cfa5c8c`'s test guarded. One more mutant removes a rule rather than restoring a bug: since watch mode (`10f6c3c`), a device merged with one still live is not announced as new.
+Past bugs the mutants put back: `4b0981e`, `cfa5c8c`, #4, #5, `4435b5a`, the stale-ARP printer merge this check found, the second `DeviceGone` that `cfa5c8c`'s test guarded, and the two halves of the serial-less printer merge this check found (#14): the address a printer of another kind did not take, and the guard against linking two printer kinds. One more mutant removes a rule rather than restoring a bug: since watch mode (`10f6c3c`), a device merged with one still live is not announced as new.
 
-Last confirmed in sync with the code at commit `8aad4c5`. At that commit promise 3 fails: see the open bug below.
-
-## Open bug
-
-A printer with no serial (OctoPrint always, Klipper when Moonraker reports none) has only an `ip:` key, `#reclaimAddresses` returns early without a serial, and `mergePrinter` replaces a printer of another kind. So a serial-less printer that takes a gone printer's address joins that printer's record, and a serialized printer that takes a serial-less printer's address inherits its record. Since `0f701b2`; #7 made it more common. Move this forward only after you confirm the steps and invariants still describe the code at the new commit.
+Last confirmed in sync with the code at the merge of #14 (the serial-less printer fix). At `8aad4c5`, before it, promise 3 failed: a printer with no serial (OctoPrint always, Klipper when Moonraker reports none) has only an `ip:` key, so one that took another printer's address joined that printer's record. Move this forward only after you confirm the steps and invariants still describe the code at the new commit.
