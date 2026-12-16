@@ -3,6 +3,7 @@ import type { Iface, Ipv4, Mac, Network } from "../src/domain.ts"
 import { printerFromCertificate } from "../src/printers/bambu.ts"
 import { klipperFromMoonraker } from "../src/printers/klipper.ts"
 import { octoprintFromMdns } from "../src/printers/octoprint.ts"
+import type { DnsRecord } from "../src/sources/dns.ts"
 import { decodeMessage } from "../src/sources/dns.ts"
 import { observationsFromMessage } from "../src/sources/mdns.ts"
 import { Registry } from "../src/registry.ts"
@@ -208,5 +209,24 @@ describe("OctoPrint mDNS", () => {
   it("ignores a query that names OctoPrint records", () => {
     const query = { ...decodeMessage(namedReply), isResponse: false }
     expect(octoprintFromMdns(query, ip("192.168.0.61"))).toEqual([])
+  })
+
+  it("ignores a PTR answer whose target is not an OctoPrint instance", () => {
+    const msg = decodeMessage(namedReply)
+    const stray: DnsRecord = { type: "PTR", name: "_octoprint._tcp.local", ttl: 120, target: "printer.local" }
+    expect(octoprintFromMdns({ ...msg, records: [stray] }, ip("192.168.0.61"))).toEqual([])
+  })
+
+  it("keeps the first value of a repeated TXT key, as RFC 6763 section 6.4 requires", () => {
+    const msg = decodeMessage(namedReply)
+    const records = msg.records.map((r) => (r.type === "TXT" ? { ...r, entries: [...r.entries, "model=OctoPrint", "vendor=Other"] } : r))
+    const [observation] = octoprintFromMdns({ ...msg, records }, ip("192.168.0.61"))
+    expect(observation?.printer).toMatchObject({ manufacturer: "Creality", model: "Ender-3 V2" })
+  })
+
+  it("reports one printer when its records spell the instance name in different case", () => {
+    const msg = decodeMessage(namedReply)
+    const records = msg.records.map((r) => (r.type === "PTR" ? { ...r, target: r.target.toUpperCase() } : r))
+    expect(octoprintFromMdns({ ...msg, records }, ip("192.168.0.61"))).toHaveLength(1)
   })
 })

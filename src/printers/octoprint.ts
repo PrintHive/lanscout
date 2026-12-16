@@ -21,7 +21,8 @@ const txtFields = (entries: ReadonlyArray<string>) => {
   const txt = new Map<string, string>()
   for (const entry of entries) {
     const eq = entry.indexOf("=")
-    if (eq > 0) txt.set(entry.slice(0, eq).toLowerCase(), entry.slice(eq + 1))
+    const key = entry.slice(0, eq).toLowerCase()
+    if (eq > 0 && !txt.has(key)) txt.set(key, entry.slice(eq + 1))
   }
   const model = txt.get("model")
   return {
@@ -42,12 +43,15 @@ export const octoprintFromMdns = (msg: DnsMessage, from: Ipv4): ReadonlyArray<Ex
   if (!msg.isResponse) return []
   const records = msg.records.filter((r) => r.ttl > 0)
   const suffix = `.${OCTOPRINT_SERVICE}`
-  const instances = new Set<string>()
-  for (const r of records) {
-    if (r.type === "PTR" && r.name.toLowerCase() === OCTOPRINT_SERVICE) instances.add(r.target)
-    else if ((r.type === "SRV" || r.type === "TXT") && r.name.toLowerCase().endsWith(suffix)) instances.add(r.name)
+  const instances = new Map<string, string>()
+  const add = (name: string) => {
+    if (name.toLowerCase().endsWith(suffix) && !instances.has(name.toLowerCase())) instances.set(name.toLowerCase(), name)
   }
-  return [...instances].map((instance) => {
+  for (const r of records) {
+    if (r.type === "PTR" && r.name.toLowerCase() === OCTOPRINT_SERVICE) add(r.target)
+    else if (r.type === "SRV" || r.type === "TXT") add(r.name)
+  }
+  return [...instances.values()].map((instance) => {
     const owns = (r: { readonly name: string }) => r.name.toLowerCase() === instance.toLowerCase()
     const srv = records.find((r) => r.type === "SRV" && owns(r))
     const txt = records.find((r) => r.type === "TXT" && owns(r))
