@@ -31,11 +31,12 @@ type Step =
   | { readonly name: string; readonly kind: "wait" }
   | { readonly name: string; readonly kind: "expire" }
 
-/** Two printers that trade one DHCP address, a cache-only ARP entry, an open port, an mDNS host, and an addressless Tailscale peer. */
+/** Two printers that trade one DHCP address, an OctoPrint host with no serial, a cache-only ARP entry, an open port, an mDNS host, and an addressless Tailscale peer. */
 const STEPS: ReadonlyArray<Step> = [
   { name: "printer A heard at .41", kind: "observe", observation: printer("01S00A000000001", "192.0.2.41") },
   { name: "printer A heard at .42", kind: "observe", observation: printer("01S00A000000001", "192.0.2.42") },
   { name: "printer B heard at .41", kind: "observe", observation: printer("01S00A000000002", "192.0.2.41") },
+  { name: "OctoPrint heard at .41", kind: "observe", observation: { _tag: "Printer", ip: ip("192.0.2.41"), via: "mdns", printer: { kind: "octoprint", name: "Workshop" } } },
   { name: "ARP lists .41", kind: "observe", observation: { _tag: "Arp", ip: ip("192.0.2.41"), mac: "02:00:00:00:00:41" as Mac, iface: "en0" as Iface } },
   { name: "port 80 open at .41", kind: "observe", observation: { _tag: "Tcp", ip: ip("192.0.2.41"), port: 80 } },
   { name: "mDNS host nas at .42", kind: "observe", observation: { _tag: "Mdns", ip: ip("192.0.2.42"), hostname: "nas.local", services: [] } },
@@ -61,8 +62,8 @@ interface World {
   readonly present: Map<string, Device>
   /** Time of each device id's last event, for the `DeviceSeen` throttle. */
   readonly lastEventMs: Map<string, number>
-  /** The printer serial each device id has reported. A record never changes serial; if one does, two printers merged. */
-  readonly serials: Map<string, string>
+  /** The printer each device id has reported. A record never changes printer kind or serial; if one does, two printers merged. */
+  readonly printers: Map<string, { readonly kind: string; readonly serial?: string }>
 }
 
 /** Returns a description of the broken invariant, or undefined. */
@@ -77,14 +78,18 @@ const violation = (registry: Registry, world: World, step: Step, events: Readonl
     const held = [e.device.id, ...(e._tag === "DeviceUpdated" ? e.formerIds : [])].some((id) => world.present.has(id))
     if (e._tag === "DeviceAdded" && held) return `DeviceAdded for ${e.device.id}, a device the consumer already holds`
     if (e._tag !== "DeviceAdded" && !held) return `${e._tag} for ${e.device.id}, a device the consumer does not hold`
-    const serial = e.device.printer?.serial
+    const reported = e.device.printer
+    const label = (p: { readonly kind: string; readonly serial?: string | undefined }) => (p.serial ? `${p.kind} ${p.serial}` : p.kind)
     for (const id of [e.device.id, ...(e._tag === "DeviceUpdated" ? e.formerIds : [])]) {
-      const before = world.serials.get(id)
-      if (serial !== undefined && before !== undefined && before !== serial) {
-        return `${e._tag} for ${e.device.id} reports printer ${serial} on the record that was printer ${before}: two printers merged into one record`
+      const before = world.printers.get(id)
+      if (reported && before && (reported.kind !== before.kind || (reported.serial && before.serial && reported.serial !== before.serial))) {
+        return `${e._tag} for ${e.device.id} reports printer ${label(reported)} on the record that was printer ${label(before)}: two printers merged into one record`
       }
     }
-    if (serial !== undefined) world.serials.set(e.device.id, serial)
+    if (reported) {
+      const serial = reported.serial ?? world.printers.get(e.device.id)?.serial
+      world.printers.set(e.device.id, { kind: reported.kind, ...(serial ? { serial } : {}) })
+    }
     world.lastEventMs.set(e.device.id, now)
     if (e._tag === "DeviceUpdated") for (const id of e.formerIds) world.lastEventMs.set(id, now)
     applyEvent(world.present, e)
@@ -118,7 +123,7 @@ interface Counterexample {
 /** Runs one sequence of step indexes from an empty registry. Returns the first broken invariant, if any. */
 const run = (sequence: ReadonlyArray<number>): Counterexample | undefined => {
   const registry = new Registry(networks, { sightingEveryMs: SIGHTING_EVERY_MS })
-  const world: World = { present: new Map(), lastEventMs: new Map(), serials: new Map() }
+  const world: World = { present: new Map(), lastEventMs: new Map(), printers: new Map() }
   let now = 0
   for (let i = 0; i < sequence.length; i++) {
     const step = STEPS[sequence[i]!]!
