@@ -299,6 +299,38 @@ describe("Registry address moves", () => {
     ])
     expect(solo.devices().map((d) => d.id)).toEqual(["sn:01S00A000000002"])
   })
+
+  it("keeps a printer with no serial apart from a printer of another kind that held its address", () => {
+    const octoprint: Observation = { _tag: "Printer", ip: ip("192.0.2.41"), via: "mdns", printer: { kind: "octoprint", name: "Workshop" } }
+    const registry = new Registry(networks)
+    registry.add(printerAt("192.0.2.41"), 0)
+    registry.expire(70_000, 60_000)
+    expect(registry.add(octoprint, 80_000).map((e) => [e._tag, e.device.id, e.device.printer?.kind, e.device.hostnames])).toEqual([
+      ["DeviceAdded", "ip:192.0.2.41", "octoprint", ["Workshop"]]
+    ])
+    expect(registry.devices().map((d) => [d.id, d.printer?.kind])).toEqual([["ip:192.0.2.41", "octoprint"]])
+
+    const reverse = new Registry(networks)
+    reverse.add(octoprint, 0)
+    expect(reverse.add(printerAt("192.0.2.41"), 100).map((e) => [e._tag, e.device.id, e.device.hostnames])).toEqual([
+      ["DeviceGone", "ip:192.0.2.41", ["Workshop"]],
+      ["DeviceAdded", "sn:01S00A000000001", []]
+    ])
+    expect(reverse.devices().map((d) => [d.id, d.printer?.kind])).toEqual([["sn:01S00A000000001", "bambu"]])
+  })
+
+  it("leaves a printer's address alone when the printer that would take it is dropped for linking two printer kinds", () => {
+    const registry = new Registry(networks)
+    const octoprint: Observation = { _tag: "Printer", ip: ip("192.0.2.41"), via: "mdns", printer: { kind: "octoprint", name: "Workshop" } }
+    const klipper: Observation = { _tag: "Printer", ip: ip("192.0.2.50"), via: "mdns", printer: { kind: "klipper", serial: "01S00A000000001" } }
+    registry.add(octoprint, 0)
+    registry.add(klipper, 0)
+    expect(registry.add(printerAt("192.0.2.41"), 100)).toEqual([])
+    expect(registry.devices().map((d) => [d.id, d.ip, d.printer?.kind])).toEqual([
+      ["ip:192.0.2.41", "192.0.2.41", "octoprint"],
+      ["sn:01S00A000000001", "192.0.2.50", "klipper"]
+    ])
+  })
 })
 
 describe("DeviceSeen", () => {
