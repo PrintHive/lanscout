@@ -273,6 +273,20 @@ describe("Registry address moves", () => {
     expect(registry.devices().map((d) => d.ip)).toEqual(["192.0.2.43"])
   })
 
+  it("ignores a Tailscale peer with no address that names a printer gone after losing its only address", () => {
+    const registry = new Registry(networks)
+    const other: Observation = { _tag: "Printer", ip: ip("192.0.2.41"), via: "ssdp", printer: { kind: "bambu", serial: "01S00A000000002", modelCode: "C11" } }
+    const peer: Observation = { _tag: "Tailscale", nodeId: "n1", hostname: "studio", dnsName: "studio.example.ts.net", os: "linux", online: false, tailnetIps: [], routes: [] }
+    registry.add(printerAt("192.0.2.41"), 0)
+    registry.add({ _tag: "Mdns", ip: ip("192.0.2.41"), hostname: "studio.local", services: [] }, 0)
+    registry.add(other, 100)
+    expect(registry.add(peer, 200)).toEqual([])
+    expect(registry.devices().map((d) => d.id)).toEqual(["sn:01S00A000000002"])
+    expect(registry.add(printerAt("192.0.2.46"), 300).map((e) => [e._tag, e.device.id, e.device.ips, e.device.tailscale?.nodeId])).toEqual([
+      ["DeviceAdded", "ts:n1", ["192.0.2.46"], "n1"]
+    ])
+  })
+
   it("ignores a Tailscale peer with no address until another source finds the device", () => {
     const registry = new Registry(networks)
     const peer: Observation = { _tag: "Tailscale", nodeId: "n1", hostname: "studio", dnsName: "studio.example.ts.net", os: "macOS", online: false, tailnetIps: [], routes: [] }
