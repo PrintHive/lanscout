@@ -318,6 +318,19 @@ describe("Registry address moves", () => {
     ])
     expect(reverse.devices().map((d) => [d.id, d.printer?.kind])).toEqual([["sn:01S00A000000001", "bambu"]])
   })
+
+  it("leaves a printer's address alone when the printer that would take it is dropped for linking two printer kinds", () => {
+    const registry = new Registry(networks)
+    const octoprint: Observation = { _tag: "Printer", ip: ip("192.0.2.41"), via: "mdns", printer: { kind: "octoprint", name: "Workshop" } }
+    const klipper: Observation = { _tag: "Printer", ip: ip("192.0.2.50"), via: "mdns", printer: { kind: "klipper", serial: "01S00A000000001" } }
+    registry.add(octoprint, 0)
+    registry.add(klipper, 0)
+    expect(registry.add(printerAt("192.0.2.41"), 100)).toEqual([])
+    expect(registry.devices().map((d) => [d.id, d.ip, d.printer?.kind])).toEqual([
+      ["ip:192.0.2.41", "192.0.2.41", "octoprint"],
+      ["sn:01S00A000000001", "192.0.2.50", "klipper"]
+    ])
+  })
 })
 
 describe("DeviceSeen", () => {

@@ -250,13 +250,15 @@ export class Registry {
   add(o: Observation, now: number): ReadonlyArray<DeviceEvent> {
     const handler = handlers[o._tag] as Handler<typeof o._tag>
     const keys = handler.keys(o as never)
-    const reclaimed = o._tag === "Printer" ? this.#reclaimAddresses(o.printer, keys, now) : []
+    const taken = o._tag === "Printer" ? this.#addressesTakenBy(o.printer, keys) : []
+    if (this.#linksTwoPrinters(o, keys.filter((k) => !taken.includes(k)))) return []
+    const reclaimed = this.#reclaimAddresses(taken, now)
     const own = this.#addSighting(o, handler, keys, now)
     return own ? [...reclaimed, own] : reclaimed
   }
 
   #addSighting(o: Observation, handler: Handler<Observation["_tag"]>, keys: ReadonlyArray<Key>, now: number): DeviceEvent | undefined {
-    if (this.#serialsLinkedBy(keys).size > 1 || this.#printerKindsLinkedBy(o, keys).size > 1) return undefined
+    if (this.#linksTwoPrinters(o, keys)) return undefined
     const formerIds: Array<string> = []
     let absorbedLive = false
     let root: Key | undefined
@@ -343,16 +345,22 @@ export class Registry {
   }
 
   /** A printer heard at an address another printer holds takes the address: same kind with another serial, or another kind. */
-  #reclaimAddresses(printer: Printer, keys: ReadonlyArray<Key>, now: number): ReadonlyArray<DeviceEvent> {
+  #addressesTakenBy(printer: Printer, keys: ReadonlyArray<Key>): ReadonlyArray<Key> {
     const serial = keys.find((k) => k.startsWith("sn:"))
-    const events: Array<DeviceEvent> = []
-    for (const key of keys) {
-      if (!key.startsWith("ip:") || !this.#parent.has(key)) continue
-      const root = this.#find(key)
-      const holder = this.#drafts.get(root)!
+    return keys.filter((key) => {
+      if (!key.startsWith("ip:") || !this.#parent.has(key)) return false
+      const holder = this.#drafts.get(this.#find(key))!
       const otherSerial = serial !== undefined && [...holder.keys].some((k) => k.startsWith("sn:") && k !== serial)
       const otherKind = holder.printer !== undefined && holder.printer.kind !== printer.kind
-      if (!otherSerial && !otherKind) continue
+      return otherSerial || otherKind
+    })
+  }
+
+  #reclaimAddresses(taken: ReadonlyArray<Key>, now: number): ReadonlyArray<DeviceEvent> {
+    const events: Array<DeviceEvent> = []
+    for (const key of taken) {
+      const root = this.#find(key)
+      const holder = this.#drafts.get(root)!
       const wasLive = holder.reportedId !== undefined && !holder.gone
       if (wasLive && holder.addresses.size === 1) events.push(this.#report(holder, "DeviceGone", snapshot(holder), now))
       holder.addresses.delete(key.slice(3) as Ipv4)
@@ -363,6 +371,10 @@ export class Registry {
       if (wasLive && holder.addresses.size > 0) events.push(this.#report(holder, "DeviceUpdated", snapshot(holder), now))
     }
     return events
+  }
+
+  #linksTwoPrinters(o: Observation, keys: ReadonlyArray<Key>): boolean {
+    return this.#serialsLinkedBy(keys).size > 1 || this.#printerKindsLinkedBy(o, keys).size > 1
   }
 
   #printerKindsLinkedBy(o: Observation, keys: ReadonlyArray<Key>): ReadonlySet<Printer["kind"]> {

@@ -17,7 +17,7 @@ const mutants = [
   {
     bug: "cfa5c8c: a printer with another serial merged into a gone printer that still held the address",
     file: "src/registry.ts",
-    find: "const reclaimed = o._tag === \"Printer\" ? this.#reclaimAddresses(o.printer, keys, now) : []",
+    find: "const reclaimed = this.#reclaimAddresses(taken, now)",
     replace: "const reclaimed: ReadonlyArray<DeviceEvent> = []",
     expect: "no present device"
   },
@@ -45,8 +45,8 @@ const mutants = [
   {
     bug: "#8: a stale ARP entry linked two printers through the departed printer's MAC",
     file: "src/registry.ts",
-    find: "if (this.#serialsLinkedBy(keys).size > 1 || ",
-    replace: "if (",
+    find: "this.#serialsLinkedBy(keys).size > 1 || ",
+    replace: "",
     expect: "two printers merged"
   },
   {
