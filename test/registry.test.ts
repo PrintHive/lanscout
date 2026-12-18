@@ -287,6 +287,25 @@ describe("Registry address moves", () => {
     ])
   })
 
+  it("does not bring back a gone device for a Tailscale peer with no address", () => {
+    const registry = new Registry(networks)
+    const peer: Observation = { _tag: "Tailscale", nodeId: "n1", hostname: "studio", dnsName: "studio.example.ts.net", os: "linux", online: false, tailnetIps: [], routes: [] }
+    registry.add({ _tag: "Mdns", ip: ip("192.0.2.43"), hostname: "studio.local", services: [] }, 0)
+    expect(registry.expire(10_000, 5000).map((e) => e._tag)).toEqual(["DeviceGone"])
+    expect(registry.add(peer, 11_000)).toEqual([])
+    expect(registry.devices()).toEqual([])
+  })
+
+  it("reports a live device that a Tailscale peer with no address joins to a gone one", () => {
+    const registry = new Registry(networks)
+    registry.add({ _tag: "Tailscale", nodeId: "n1", hostname: "lab", dnsName: "lab.example.ts.net", os: "linux", online: true, tailnetIps: [ip("100.64.0.5")], routes: [] }, 0)
+    registry.expire(10_000, 5000)
+    registry.add({ _tag: "Mdns", ip: ip("192.0.2.43"), hostname: "studio.local", services: [] }, 10_000)
+    const renamed: Observation = { _tag: "Tailscale", nodeId: "n1", hostname: "studio", dnsName: "studio.example.ts.net", os: "linux", online: false, tailnetIps: [], routes: [] }
+    expect(registry.add(renamed, 11_000).map((e) => [e._tag, e.device.id])).toEqual([["DeviceUpdated", "ts:n1"]])
+    expect(registry.devices().map((d) => d.id)).toEqual(["ts:n1"])
+  })
+
   it("ignores a Tailscale peer with no address until another source finds the device", () => {
     const registry = new Registry(networks)
     const peer: Observation = { _tag: "Tailscale", nodeId: "n1", hostname: "studio", dnsName: "studio.example.ts.net", os: "macOS", online: false, tailnetIps: [], routes: [] }

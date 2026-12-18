@@ -304,7 +304,7 @@ export class Registry {
     if (o._tag === "Arp" && o.iface) draft.networks.add(o.iface)
     draft.lastSeenMs = now
     if (heard) draft.lastHeardMs = now
-    if (draft.gone && draft.addresses.size === 0) return undefined
+    if (draft.gone && !absorbedLive && handler.ips(o as never).length === 0) return undefined
     const device = snapshot(draft)
     const wasLive = (draft.reportedId !== undefined && !draft.gone) || absorbedLive
     if (!wasLive) return this.#report(draft, "DeviceAdded", device, now)
